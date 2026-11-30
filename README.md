@@ -116,7 +116,7 @@ Then open http://localhost:8765.
 
 ### 3. Deploy
 
-**Before publishing:** this app was built from a copy of DistERP. Check that the git remote and `CNAME` point to the marble factory's own repository and domain, not DistERP's.
+**Custom domain:** the repository has no `CNAME` file. To use your own domain, set it in *Settings → Pages* (do not reuse DistERP's domain).
 
 **GitHub Pages:** serve the repository from branch `main`, folder `/ (root)` (*Settings → Pages*). All paths are relative, so the app works from that sub-path. `.nojekyll` makes Pages serve the files unchanged. Login from `github.io` only works once the eposwala API allows the origin `https://designer-haxxan.github.io` (see CORS above).
 
