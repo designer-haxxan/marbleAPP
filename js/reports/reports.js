@@ -7,6 +7,7 @@ import { getSettings } from '../core/settings.js';
 import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
 import * as Posting from '../services/posting.js';
+import * as Bookings from '../services/bookings.js';
 import { printHTML } from '../printer/printer.js';
 
 const $ = window.jQuery;
@@ -21,10 +22,10 @@ async function cashAccounts() { return (await idb.getAll('accounts')).filter((a)
 
 function docRows(docs, partyKey, route) {
   return docs.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)).map((d) => [
-    { v: d.number, href: `#/${route}/${d.id}` }, d.date, d[partyKey], d.discount || 0, d.tax || 0, d.total, d.paid, d.balance]);
+    { v: d.number, href: `#/${route}/${d.id}` }, d.date, d[partyKey], d.discount || 0, d.tax || 0, d.total, d.advanceApplied || 0, d.paid, d.balance]);
 }
-const docCols = (party) => [C('No'), C('Date', 'date'), C(party), C('Discount', 'money'), C('Tax', 'money'), C('Total', 'money'), C('Paid', 'money'), C('Balance', 'money')];
-const docFoot = (docs) => ['Total', '', `${docs.length} docs`, sum(docs, 'discount'), sum(docs, 'tax'), sum(docs, 'total'), sum(docs, 'paid'), sum(docs, 'balance')];
+const docCols = (party) => [C('No'), C('Date', 'date'), C(party), C('Discount', 'money'), C('Tax', 'money'), C('Total', 'money'), C('Advance', 'money'), C('Paid', 'money'), C('Balance', 'money')];
+const docFoot = (docs) => ['Total', '', `${docs.length} docs`, sum(docs, 'discount'), sum(docs, 'tax'), sum(docs, 'total'), sum(docs, 'advanceApplied'), sum(docs, 'paid'), sum(docs, 'balance')];
 
 async function ledgerReport(accountId, from, to, debitNormal, title) {
   const led = await Posting.ledger(accountId, from, to);
@@ -60,7 +61,7 @@ export const REPORTS = {
       const s = live(sales); const r = live(rets);
       return {
         summary: [['Invoices', s.length], ['Gross sales', money(sum(s, 'total'))], ['Discounts', money(sum(s, 'discount'))], ['Tax', money(sum(s, 'tax'))],
-          ['Collected', money(sum(s, 'paid'))], ['On credit', money(sum(s, 'balance'))], ['Returns', money(sum(r, 'total'))], ['Net sales', money(sum(s, 'total') - sum(r, 'total'))]],
+          ['Collected', money(sum(s, 'paid'))], ['From booking advance', money(sum(s, 'advanceApplied'))], ['On credit', money(sum(s, 'balance'))], ['Returns', money(sum(r, 'total'))], ['Net sales', money(sum(s, 'total') - sum(r, 'total'))]],
         cols: [C('No'), C('Time'), C('Customer'), C('Pay via'), C('Total', 'money'), C('Paid', 'money'), C('Balance', 'money')],
         rows: s.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((d) => [{ v: d.number, href: `#/sales/${d.id}` }, fmtTime(d.createdAt), d.customerName, d.paymentAccountName, d.total, d.paid, d.balance]),
         foot: ['Total', '', '', '', sum(s, 'total'), sum(s, 'paid'), sum(s, 'balance')],
@@ -71,7 +72,7 @@ export const REPORTS = {
     title: 'Sales by date range', icon: 'receipt', group: 'Sales', filters: ['range', 'customer'],
     async run({ from, to, customer }) {
       const docs = live(await byDate('sales', from, to)).filter((d) => !customer || d.customerId === customer);
-      return { summary: [['Invoices', docs.length], ['Total', money(sum(docs, 'total'))], ['Paid', money(sum(docs, 'paid'))], ['Due', money(sum(docs, 'balance'))]],
+      return { summary: [['Invoices', docs.length], ['Total', money(sum(docs, 'total'))], ['Paid + advance', money(sum(docs, 'paid') + sum(docs, 'advanceApplied'))], ['Due', money(sum(docs, 'balance'))]],
         cols: docCols('Customer'), rows: docRows(docs, 'customerName', 'sales'), foot: docFoot(docs) };
     },
   },
@@ -230,6 +231,37 @@ export const REPORTS = {
     },
   },
 };
+
+Object.assign(REPORTS, {
+  'pending-bookings': {
+    title: 'Pending bookings', icon: 'calendar2-check', group: 'Bookings', filters: [],
+    async run() {
+      const list = (await Bookings.loadAll((b) => b.kind === 'sale' || Auth.can('purchase.manage'))).filter((s) => s.active)
+        .sort((a, b) => (a.booking.dueDate || '9999').localeCompare(b.booking.dueDate || '9999'));
+      const rows = list.flatMap((s) => s.lines.filter((l) => l.pending > 0).map((l) => [{ v: s.booking.number, href: `#/bookings/${s.booking.id}` },
+        s.booking.kind === 'sale' ? 'Customer' : 'Supplier', s.booking.partyName, s.booking.dueDate || '', l.name, l.qty, l.delivered, l.pending, round2(l.pending * l.rate)]));
+      const mine = list.filter((s) => s.booking.kind === 'sale');
+      return { summary: [['Active bookings', list.length], ['Overdue', list.filter((s) => s.overdue).length], ['Customer value pending', money(sum(mine, 'pendingValue'))], ['Customer advance unused', money(sum(mine, (s) => s.advance.available))]],
+        note: 'Everything still to be delivered to customers or received from suppliers. Line values are at the booked rate, before booking discount and tax.',
+        cols: [C('Booking'), C('Type'), C('Party'), C('Expected', 'date'), C('Marble'), C('Booked', 'qty'), C('Done', 'qty'), C('Pending', 'qty'), C('Value', 'money')], rows,
+        foot: ['Total', '', '', '', '', sum(rows, (r) => r[5]), sum(rows, (r) => r[6]), sum(rows, (r) => r[7]), sum(rows, (r) => r[8])] };
+    },
+  },
+  'booked-stock': {
+    title: 'Booked vs yard stock', icon: 'bricks', group: 'Bookings', filters: [],
+    async run() {
+      const map = await Bookings.reservedByProduct();
+      const rows = [...map].map(([id, r]) => {
+        const p = Catalog.product(id);
+        const stock = p?.stock || 0;
+        return [{ v: p?.name || id, href: `#/stock/${id}` }, stock, r.booked, round3(stock - r.booked), r.incoming, round3(stock - r.booked + r.incoming)];
+      }).sort((a, b) => a[3] - b[3]);
+      return { summary: [['Items with bookings', rows.length], ['Short now', rows.filter((r) => r[3] < 0).length], ['Booked by customers', fmtQty(sum(rows, (r) => r[2]))], ['Incoming from suppliers', fmtQty(sum(rows, (r) => r[4]))]],
+        note: 'Free = yard stock minus quantity booked by customers. After incoming adds what suppliers still have to send.',
+        cols: [C('Marble'), C('In yard', 'qty'), C('Booked', 'qty'), C('Free', 'qty'), C('Incoming', 'qty'), C('After incoming', 'qty')], rows };
+    },
+  },
+});
 
 // ---------- rendering ----------
 function cell(v, type) {

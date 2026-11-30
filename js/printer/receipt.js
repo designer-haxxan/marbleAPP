@@ -7,11 +7,34 @@ import * as Raster from './raster.js';
 
 const TITLES = { sale: 'SALES RECEIPT', purchase: 'PURCHASE', saleReturn: 'SALE RETURN', purchaseReturn: 'PURCHASE RETURN', receipt: 'PAYMENT RECEIPT', payment: 'PAYMENT VOUCHER', transfer: 'TRANSFER' };
 
+// Booking slip, built from a booking summary (see services/bookings.js).
+function bookingSlip(m, s) {
+  const b = s.booking;
+  const isSale = b.kind === 'sale';
+  m.title = isSale ? 'ADVANCE BOOKING' : 'SUPPLIER BOOKING';
+  m.void = false;
+  m.info.push(['No', b.number], ['Date', fmtDate(b.date)], [isSale ? 'Customer' : 'Supplier', b.partyName]);
+  if (b.dueDate) m.info.push(['Expected', fmtDate(b.dueDate)]);
+  if (b.site) m.info.push([isSale ? 'Site' : 'Ref', b.site]);
+  m.info.push(['Status', b.status === 'cancelled' ? 'Cancelled' : s.pending ? 'Pending' : 'Completed']);
+  m.items = s.lines.map((l) => ({ name: `${l.name} (${isSale ? 'delivered' : 'received'} ${fmtQty(l.delivered)}, pending ${fmtQty(l.pending)})`, qty: l.qty, unit: l.unit, rate: l.rate, amount: l.amount }));
+  m.totals.push(['Subtotal', b.subtotal]);
+  if (b.discount) m.totals.push(['Discount', -b.discount]);
+  if (b.tax) m.totals.push([`Tax (${b.taxRate}%)`, b.tax]);
+  m.totals.push(['BOOKING TOTAL', b.total, true], ['Advance taken', s.advance.received]);
+  if (s.advance.applied) m.totals.push(['Advance adjusted', -s.advance.applied]);
+  if (s.advance.refunded) m.totals.push(['Advance refunded', -s.advance.refunded]);
+  m.totals.push(['Advance unused', s.advance.available, true]);
+  if (b.note) m.note = b.note;
+  return m;
+}
+
 export async function buildReceipt(kind, doc) {
   const s = getSettings();
   const b = s.business;
   const m = { header: [b.name, b.address, b.phone ? 'Tel: ' + b.phone : '', b.taxNo ? 'Tax No: ' + b.taxNo : ''].filter(Boolean), title: TITLES[kind] || kind.toUpperCase(),
     info: [], items: [], totals: [], footer: b.footer || '', void: doc.status === 'void' };
+  if (kind === 'booking') return bookingSlip(m, doc);
   const sameDay = doc.createdAt && localDate(new Date(doc.createdAt)) === doc.date;
   m.info.push(['No', doc.number], ['Date', sameDay ? fmtDateTime(doc.createdAt) : fmtDate(doc.date)]);
   if (doc.userName) m.info.push(['User', doc.userName]);
@@ -21,16 +44,21 @@ export async function buildReceipt(kind, doc) {
     const list = items.length ? items : (doc.voidedItems || []);
     list.sort((a, b) => a.line - b.line);
     m.info.push([kind === 'sale' ? 'Customer' : 'Supplier', kind === 'sale' ? doc.customerName : doc.supplierName]);
+    if (doc.bookingNo) m.info.push(['Booking', doc.bookingNo]);
+    if (doc.vehicleNo) m.info.push(['Vehicle', doc.vehicleNo]);
+    if (doc.driver) m.info.push(['Driver', doc.driver]);
     m.items = list.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, rate: i.rate, discount: i.discount, amount: i.amount }));
     m.totals.push(['Subtotal', doc.subtotal]);
     if (doc.discount) m.totals.push(['Discount', -doc.discount]);
     if (doc.tax) m.totals.push([`Tax (${doc.taxRate}%)`, doc.tax]);
     m.totals.push(['TOTAL', doc.total, true]);
     if (kind === 'sale' && doc.tendered > doc.paid) m.totals.push(['Cash tendered', doc.tendered]);
+    if (doc.advanceApplied) m.totals.push(['Advance adjusted', doc.advanceApplied]);
     m.totals.push(['Paid', doc.paid]);
     if (doc.change) m.totals.push(['Change', doc.change]);
     if (doc.balance) m.totals.push(['Balance due', doc.balance, true]);
-    m.payment = doc.paid ? doc.paymentAccountName : 'Credit';
+    if (doc.bookingNo) m.totals.push(['Booking qty pending', fmtQty(doc.bookingPendingAfter), false, true]);
+    m.payment = doc.paid ? doc.paymentAccountName : doc.advanceApplied ? 'Booking advance' : 'Credit';
   } else if (kind === 'saleReturn' || kind === 'purchaseReturn') {
     m.info.push(['Against', doc.docNo], [kind === 'saleReturn' ? 'Customer' : 'Supplier', doc.partyName || '']);
     m.items = doc.items.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, rate: i.rate, amount: i.amount }));
@@ -68,7 +96,7 @@ export async function toEscPos(m, width = 58) {
     });
   }
   p.hr();
-  m.totals.forEach(([k, v, strong]) => { if (strong) p.bold(true); p.lr(k, `${v < 0 ? '-' : ''}${cur} ${fmtNum(Math.abs(v))}`); if (strong) p.bold(false); });
+  m.totals.forEach(([k, v, strong, plain]) => { if (strong) p.bold(true); p.lr(k, plain ? String(v) : `${v < 0 ? '-' : ''}${cur} ${fmtNum(Math.abs(v))}`); if (strong) p.bold(false); });
   if (m.payment) p.lr('Payment', m.payment);
   if (m.note) { p.hr(); p.wrap('Note: ' + m.note); }
   p.hr().align('center');
@@ -88,7 +116,7 @@ export function toHTML(m, width = 58) {
     <hr><div class="c b">${esc(m.title)}</div>${m.void ? '<div class="c b">*** VOID ***</div>' : ''}
     <table>${m.info.map(([k, v]) => row(esc(k) + ':', t(v))).join('')}</table>
     ${m.items.length ? '<hr><table>' + m.items.map((i) => `<tr><td colspan="2">${t(i.name)}</td></tr>${row(`&nbsp;&nbsp;${fmtQty(i.qty)} ${esc(i.unit || '')} x ${fmtNum(i.rate)}`, fmtNum(i.amount))}${i.discount ? row('&nbsp;&nbsp;Discount', '-' + fmtNum(i.discount)) : ''}`).join('') + '</table>' : ''}
-    <hr><table>${m.totals.map(([k, v, strong]) => row(esc(k), `${v < 0 ? '-' : ''}${cur} ${fmtNum(Math.abs(v))}`, strong ? 'b' : '')).join('')}
+    <hr><table>${m.totals.map(([k, v, strong, plain]) => row(esc(k), plain ? esc(v) : `${v < 0 ? '-' : ''}${cur} ${fmtNum(Math.abs(v))}`, strong ? 'b' : '')).join('')}
     ${m.payment ? row('Payment', t(m.payment)) : ''}</table>
     ${m.note ? `<hr><div>Note: ${t(m.note)}</div>` : ''}
     <hr>${m.footer ? `<div class="c">${t(m.footer)}</div>` : ''}</div>`;

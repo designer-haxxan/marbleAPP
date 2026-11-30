@@ -10,6 +10,7 @@ import * as Posting from '../services/posting.js';
 import * as Printer from '../printer/printer.js';
 import * as Scanner from '../scanner/scanner.js';
 import { partyPicker } from './parties.js';
+import * as Bookings from '../services/bookings.js';
 
 const $ = window.jQuery;
 let st; let $root; let detachWedge = null; let payAccounts = [];
@@ -61,6 +62,7 @@ function layout() {
           <ul class="dropdown-menu dropdown-menu-end">
             ${sale ? `<li><button class="dropdown-item btn-hold"><i class="bi bi-pause-circle me-2"></i>Hold this sale</button></li>
             <li><button class="dropdown-item btn-price-mode"><i class="bi bi-tags me-2"></i>Use <span class="pm-label"></span> prices</button></li>` : ''}
+            ${!st.editId && Auth.can(sale ? 'booking.manage' : 'purchase.manage') ? '<li><button class="dropdown-item btn-to-booking"><i class="bi bi-calendar2-check me-2"></i>Save as advance booking</button></li>' : ''}
             <li><button class="dropdown-item btn-scan-cont"><i class="bi bi-upc-scan me-2"></i>Continuous scan</button></li>
             <li><button class="dropdown-item btn-quick-add"><i class="bi bi-plus-square me-2"></i>Add new product</button></li>
             <li><hr class="dropdown-divider"></li>
@@ -69,6 +71,7 @@ function layout() {
         </div>
       </div>
       ${st.editId ? `<div class="alert alert-warning rounded-0 m-0 py-1 px-3 small"><i class="bi bi-pencil me-1"></i>Editing ${esc(st.editNumber)}</div>` : ''}
+      <div class="pos-bookings d-none"></div>
       <div class="pos-lines"></div>
       <div class="pos-footer">
         <div class="d-flex justify-content-between small text-body-secondary footer-sub"></div>
@@ -92,6 +95,7 @@ function renderLines() {
       const low = isSale() && !st.editId && p && p.trackStock !== false && !s.allowNegativeStock && l.qty > (p.stock || 0);
       const amt = round2(l.qty * l.rate - (l.discount || 0));
       return `<div class="cart-line" data-i="${i}">
+        ${UI.swatch(p || l, 'line-swatch')}
         <div class="info btn-line" role="button" tabindex="0">
           <div class="name">${esc(l.name)}</div>
           <div class="meta">${fmtNum(l.rate)}${l.discount ? ` · disc ${fmtNum(l.discount)}` : ''}${p && p.trackStock !== false ? ` · <span class="${low ? 'text-danger fw-semibold' : ''}">stock ${fmtQty(p.stock)}</span>` : ''}</div>
@@ -112,6 +116,22 @@ function renderTotals() {
   $root.find('.party-name').text(st.partyName || (isSale() ? 'Walk-in Customer' : 'Select supplier'));
   $root.find('.pm-label').text(st.priceMode === 'retail' ? 'wholesale' : 'retail');
   persist();
+  showPartyBookings();
+}
+
+// Reminds the seller that the chosen party already has goods pending on a booking.
+let bookingParty = null;
+async function showPartyBookings() {
+  const $box = $root.find('.pos-bookings');
+  const partyId = st.editId ? null : st.partyId;
+  if (partyId === bookingParty && $box.data('for') === partyId) return;
+  bookingParty = partyId;
+  $box.data('for', partyId).addClass('d-none').empty();
+  if (!partyId) return;
+  const list = (await Bookings.forParty(partyId)).filter((b) => b.active && b.booking.kind === st.mode);
+  if (!$root || bookingParty !== partyId || !list.length) return;
+  $box.removeClass('d-none').html(list.map((b) => `<a class="booking-link" href="#/bookings/${encodeURIComponent(b.booking.id)}"><i class="bi bi-calendar2-check"></i>
+    <span><b>${esc(b.booking.number)}</b> has ${fmtQty(b.pending)} pending — ${isSale() ? 'deliver from this booking' : 'receive against this booking'}</span><i class="bi bi-chevron-right ms-auto"></i></a>`).join(''));
 }
 
 async function renderHoldCount() {
@@ -129,8 +149,9 @@ function renderGrid() {
   $root.find('.cat-chips').html(`<span class="chip ${!browseCat ? 'active' : ''}" data-cat="">All</span>` + cats.map((c) => `<span class="chip ${browseCat === c.id ? 'active' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</span>`).join(''));
   $root.find('.product-grid').html(list.length ? list.map((p) => `
     <button class="product-tile" data-id="${esc(p.id)}">
-      ${p.image ? `<img src="${p.image}" alt="" loading="lazy">` : `<div class="ph tint-${UI.tintFor(p.name)}">${esc(UI.initials(p.name))}</div>`}
+      ${UI.swatch(p, 'tile-swatch')}
       <div class="n">${esc(p.name)}</div>
+      ${p.size || p.finish ? `<div class="s">${esc([p.size, p.finish].filter(Boolean).join(' · '))}</div>` : ''}
       <div class="p">${fmtNum(priceOf(p))}</div>
       ${p.trackStock !== false ? `<div class="s">Stock: ${fmtQty(p.stock)}</div>` : ''}
     </button>`).join('') : UI.emptyState('No products', 'box'));
@@ -378,6 +399,15 @@ async function quickAdd(prefill = '') {
   if (p) { addProduct(Catalog.product(p.id)); $root.find('.pos-q').val(''); hideResults(); }
 }
 
+// Turns the current cart into an advance booking form (nothing is sold until it is delivered).
+function toBooking() {
+  if (!st.lines.length) return UI.toast('Add marble to the cart first', 'warning');
+  localStorage.setItem(storageKey('draft.booking'), JSON.stringify({ kind: st.mode, partyId: st.partyId, partyName: st.partyName, discount: st.discount,
+    lines: st.lines.map((l) => ({ productId: l.productId, name: l.name, unit: l.unit, qty: l.qty, rate: round2(l.rate - (l.discount || 0) / l.qty) })) }));
+  localStorage.removeItem(draftKey());
+  location.hash = isSale() ? '#/bookings/new' : '#/bookings/new/supplier';
+}
+
 // ---------- module ----------
 export default {
   async render(el, { route, params, setTitle }) {
@@ -400,6 +430,7 @@ export default {
       if (st.date !== today()) st.date = today();
     }
     $root = $(el);
+    bookingParty = null;
     $root.html(layout());
     renderLines(); renderHoldCount(); renderGrid();
     const $q = $root.find('.pos-q');
@@ -444,6 +475,7 @@ export default {
       st = fresh(st.mode); renderLines();
     });
     $root.on('click', '.btn-hold', holdSale);
+    $root.on('click', '.btn-to-booking', toBooking);
     $root.on('click', '.btn-holds', showHolds);
     $root.on('click', '.btn-price-mode', () => { st.priceMode = st.priceMode === 'retail' ? 'wholesale' : 'retail'; pref.set('priceMode', st.priceMode); UI.toast(`Using ${st.priceMode} prices for new items`, 'info'); renderTotals(); renderGrid(); });
     $root.on('click', '.btn-quick-add', () => quickAdd(''));

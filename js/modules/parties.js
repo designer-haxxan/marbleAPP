@@ -5,6 +5,7 @@ import { balText, dateFilter, bindDateFilter, ledgerTable, pager } from '../core
 import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
 import * as Posting from '../services/posting.js';
+import * as Bookings from '../services/bookings.js';
 import { printHTML } from '../printer/printer.js';
 import { getSettings } from '../core/settings.js';
 import { storageKey } from '../config.js';
@@ -103,9 +104,11 @@ async function renderDetail(el, kind, id) {
       <div class="d-flex gap-2 flex-wrap">
         ${canPay ? `<button class="btn btn-success btn-pay"><i class="bi bi-cash-coin me-1"></i>${kind === 'customers' ? 'Receive payment' : 'Make payment'}</button>` : ''}
         ${kind === 'customers' && Auth.can('sale.create') ? `<button class="btn btn-outline-primary btn-sell"><i class="bi bi-cart-plus me-1"></i>New sale</button>` : ''}
+        ${Auth.can(kind === 'customers' ? 'booking.manage' : 'purchase.manage') ? '<button class="btn btn-outline-primary btn-book"><i class="bi bi-calendar2-plus me-1"></i>Advance booking</button>' : ''}
         <button class="btn btn-outline-secondary btn-print"><i class="bi bi-printer me-1"></i>Statement</button>
       </div></div></div>
     ${p.active ? '' : '<div class="alert alert-secondary py-2">This account is inactive.</div>'}
+    <div class="party-bookings mb-3"></div>
     <h2 class="h6">Ledger</h2>
     ${dateFilter(from, to)}
     <div class="card"><div class="card-body p-0 ledger"></div></div>`);
@@ -117,7 +120,18 @@ async function renderDetail(el, kind, id) {
     $el.find('.ledger').html(ledgerTable(led, { debitNormal }));
   };
   await load();
+  const bookings = kind === 'customers' || Auth.can('purchase.manage') ? await Bookings.forParty(id) : [];
+  if (bookings.length) {
+    const { bookingCard } = await import('./bookings.js');
+    bookings.sort((a, b) => Number(b.active) - Number(a.active));
+    $el.find('.party-bookings').html(`<h2 class="h6">Advance bookings</h2><div class="bk-grid">${bookings.slice(0, 6).map(bookingCard).join('')}</div>`);
+  }
   bindDateFilter($el, (f, t) => { from = f; to = t; load(); });
+  $el.on('click', '.btn-book', () => {
+    const mode = kind === 'customers' ? 'sale' : 'purchase';
+    localStorage.setItem(storageKey('draft.booking'), JSON.stringify({ kind: mode, partyId: id, partyName: p.name, lines: [] }));
+    location.hash = mode === 'sale' ? '#/bookings/new' : '#/bookings/new/supplier';
+  });
   $el.on('click', '.btn-edit', async () => { if (await editParty(kind, Catalog.party(kind, id))) renderDetail(el, kind, id); });
   $el.on('click', '.btn-del', async () => {
     if (!await UI.confirmDialog(`Delete ${p.name}? If there are transactions, the ${one.toLowerCase()} will be deactivated instead.`, { okLabel: 'Delete', okClass: 'btn-danger' })) return;

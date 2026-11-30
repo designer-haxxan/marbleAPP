@@ -7,6 +7,7 @@ import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
 import * as Posting from '../services/posting.js';
 import * as Scanner from '../scanner/scanner.js';
+import * as Bookings from '../services/bookings.js';
 
 const $ = window.jQuery;
 export const MOVE_LABELS = { opening: 'Opening stock', sale: 'Sale', purchase: 'Purchase', sale_return: 'Sale return', purchase_return: 'Purchase return', adjust: 'Adjustment' };
@@ -18,25 +19,31 @@ const moveLink = (m) => {
 async function renderCurrent(el) {
   const $el = $(el);
   const canAdj = Auth.can('stock.adjust');
-  $el.html(UI.pageHeader('Stock', `${canAdj ? '<a class="btn btn-light btn-sm" href="#/stock/adjustments"><i class="bi bi-clock-history"></i><span class="d-none d-sm-inline"> Adjustments</span></a><a class="btn btn-primary btn-sm" href="#/stock/adjust"><i class="bi bi-sliders"></i> Adjust</a>' : ''}`) + `
+  const reserved = await Bookings.reservedByProduct();
+  $el.html(UI.pageHeader('Yard Stock', `${canAdj ? '<a class="btn btn-light btn-sm" href="#/stock/adjustments"><i class="bi bi-clock-history"></i><span class="d-none d-sm-inline"> Adjustments</span></a><a class="btn btn-primary btn-sm" href="#/stock/adjust"><i class="bi bi-sliders"></i> Adjust</a>' : ''}`) + `
     <div class="row g-2 mb-3 cards"></div>
     <div class="filters"><input type="search" class="form-control flex-grow-2 q" placeholder="Search products…">
-      <select class="form-select f"><option value="all">All tracked</option><option value="low">Low stock</option><option value="out">Out of stock</option><option value="neg">Negative</option></select></div>
+      <select class="form-select f"><option value="all">All tracked</option><option value="low">Low stock</option><option value="out">Out of stock</option><option value="neg">Negative</option><option value="booked">Booked by customers</option><option value="short">Not enough for bookings</option></select></div>
     <div class="list-card list"></div>`);
   const tracked = () => Catalog.allProducts().filter((p) => p.active && p.trackStock !== false);
   const all = tracked();
   const value = all.reduce((s, p) => s + Math.max(0, p.stock) * (p.purchasePrice || 0), 0);
   const retail = all.reduce((s, p) => s + Math.max(0, p.stock) * (p.salePrice || 0), 0);
   const low = all.filter((p) => p.stock <= (p.minStock || 0)).length;
-  $el.find('.cards').html([['Products', all.length], ['Stock value (cost)', money(value)], ['Retail value', money(retail)], ['Low / out of stock', low]]
+  const short = all.filter((p) => (reserved.get(p.id)?.booked || 0) > p.stock).length;
+  $el.find('.cards').html([['Stock value (cost)', money(value)], ['Sale value', money(retail)], ['Low / out of stock', low], ['Short for bookings', short]]
     .map(([l, v]) => `<div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">${l}</div><div class="fw-bold money">${v}</div></div></div></div>`).join(''));
   const draw = () => {
     const q = $el.find('.q').val(); const f = $el.find('.f').val();
     const ids = new Set(Catalog.searchProducts(q, { limit: Infinity }).map((p) => p.id));
-    const list = tracked().filter((p) => ids.has(p.id) && (f === 'all' || (f === 'low' && p.stock <= (p.minStock || 0)) || (f === 'out' && p.stock <= 0) || (f === 'neg' && p.stock < 0)))
+    const booked = (p) => reserved.get(p.id)?.booked || 0;
+    const list = tracked().filter((p) => ids.has(p.id) && (f === 'all' || (f === 'low' && p.stock <= (p.minStock || 0)) || (f === 'out' && p.stock <= 0) || (f === 'neg' && p.stock < 0)
+      || (f === 'booked' && booked(p) > 0) || (f === 'short' && booked(p) > p.stock)))
       .sort((a, b) => a.name.localeCompare(b.name));
     pager($el.find('.list'), list, (p) => `<a class="list-row" href="#/stock/${encodeURIComponent(p.id)}">
-      <div class="main"><div class="title">${esc(p.name)}</div><div class="sub">Min ${fmtQty(p.minStock || 0)} · value ${fmtNum(Math.max(0, p.stock) * (p.purchasePrice || 0))}</div></div>
+      ${UI.swatch(p, 'item-swatch')}
+      <div class="main"><div class="title">${esc(p.name)}</div><div class="sub">Min ${fmtQty(p.minStock || 0)} · value ${fmtNum(Math.max(0, p.stock) * (p.purchasePrice || 0))}</div>
+        ${reserved.has(p.id) ? `<div class="stock-flags">${booked(p) ? `<span class="badge badge-booking">Booked ${fmtQty(booked(p))}</span><span class="badge ${p.stock - booked(p) < 0 ? 'text-bg-danger' : 'badge-free'}">Free ${fmtQty(p.stock - booked(p))}</span>` : ''}${reserved.get(p.id).incoming ? `<span class="badge badge-incoming">Incoming ${fmtQty(reserved.get(p.id).incoming)}</span>` : ''}</div>` : ''}</div>
       <div class="end"><span class="badge fs-6 ${p.stock <= 0 ? 'text-bg-danger' : p.stock <= (p.minStock || 0) ? 'text-bg-warning' : 'text-bg-light border'}">${fmtQty(p.stock)} ${esc(p.unit)}</span></div></a>`,
     60, UI.emptyState('No products match', 'boxes'));
   };

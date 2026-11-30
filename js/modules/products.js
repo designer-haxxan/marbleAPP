@@ -6,9 +6,12 @@ import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
 import * as Posting from '../services/posting.js';
 import * as Scanner from '../scanner/scanner.js';
+import * as Bookings from '../services/bookings.js';
 
 const $ = window.jQuery;
-const UNITS = ['pcs', 'kg', 'g', 'ltr', 'ml', 'box', 'pack', 'dozen', 'm', 'ft', 'pair', 'set'];
+const UNITS = ['pcs', 'sq ft', 'slab', 'tile', 'rft', 'sq m', 'ton', 'kg', 'box', 'bag', 'set'];
+const FINISHES = ['Polished', 'Honed', 'Brushed', 'Leathered', 'Flamed', 'Sandblasted', 'Natural / rough'];
+const THICKNESS = ['12 mm', '16 mm', '18 mm', '20 mm', '30 mm'];
 
 // Internal EAN-13 barcode in the "in-store" 20-29 prefix range.
 function generateBarcode() {
@@ -26,9 +29,13 @@ export async function editProduct(product = null, prefill = {}) {
   let image = p.image || '';
   const cats = Catalog.allCategories();
   return UI.formModal({
-    title: product ? 'Edit product' : 'New product', size: 'lg',
+    title: product ? 'Edit marble item' : 'New marble item', size: 'lg',
     body: `<div class="row g-2">
-      <div class="col-12"><label class="form-label">Product name *</label><input name="name" class="form-control" required maxlength="150" value="${esc(p.name)}"></div>
+      <div class="col-12"><label class="form-label">Item name *</label><input name="name" class="form-control" required maxlength="150" placeholder="e.g. Ziarat White slab" value="${esc(p.name)}"></div>
+      <div class="col-6 col-md-3"><label class="form-label">Stone colour</label><select name="stone" class="form-select"><option value="">Auto</option>${Object.entries(UI.STONES).map(([v, l]) => `<option value="${v}" ${p.stone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label">Size</label><input name="size" class="form-control" maxlength="40" placeholder="2 × 4 ft" value="${esc(p.size)}"></div>
+      <div class="col-6 col-md-3"><label class="form-label">Thickness</label><input name="thickness" class="form-control" list="thick-list" maxlength="20" placeholder="18 mm" value="${esc(p.thickness)}"><datalist id="thick-list">${THICKNESS.map((u) => `<option value="${u}">`).join('')}</datalist></div>
+      <div class="col-6 col-md-3"><label class="form-label">Finish</label><input name="finish" class="form-control" list="finish-list" maxlength="30" placeholder="Polished" value="${esc(p.finish)}"><datalist id="finish-list">${FINISHES.map((u) => `<option value="${u}">`).join('')}</datalist></div>
       <div class="col-6 col-md-4"><label class="form-label">SKU / code</label><input name="sku" class="form-control" value="${esc(p.sku)}"></div>
       <div class="col-6 col-md-4"><label class="form-label">Barcode</label><div class="input-group">
         <input name="barcode" class="form-control" value="${esc(p.barcode)}" inputmode="numeric">
@@ -43,7 +50,7 @@ export async function editProduct(product = null, prefill = {}) {
       <div class="col-4 stock-f"><label class="form-label">Opening stock</label><input name="openingStock" class="form-control" inputmode="decimal" value="${p.openingStock ?? ''}"></div>
       <div class="col-4 stock-f"><label class="form-label">Minimum stock</label><input name="minStock" class="form-control" inputmode="decimal" value="${p.minStock ?? ''}"></div>
       <div class="col-4 stock-f"><label class="form-label">Current stock</label><input class="form-control" value="${fmtQty(p.stock || 0)}" disabled></div>
-      <div class="col-12"><label class="form-label">Image</label><div class="d-flex align-items-center gap-2">
+      <div class="col-12"><label class="form-label">Photo of the stone</label><div class="d-flex align-items-center gap-2">
         <div class="thumb img-prev">${image ? `<img src="${image}" alt="" class="thumb">` : '<i class="bi bi-image"></i>'}</div>
         <input type="file" accept="image/*" class="form-control img-file"><button type="button" class="btn btn-outline-danger btn-img-rm ${image ? '' : 'd-none'}" aria-label="Remove image"><i class="bi bi-x"></i></button></div></div>
       ${product ? `<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="active" id="pr-active" ${p.active ? 'checked' : ''}><label class="form-check-label" for="pr-active">Active (available for sale)</label></div></div>` : ''}
@@ -68,7 +75,7 @@ export async function editProduct(product = null, prefill = {}) {
     onSubmit: async (v) => {
       if (v.salePrice === '' && !product) throw new AppError('Enter a sale price.');
       const saved = await Posting.saveProduct({ ...v, id: product?.id, image, active: product ? v.active : true });
-      UI.toast(product ? 'Product updated' : 'Product added');
+      UI.toast(product ? 'Marble item updated' : 'Marble item added');
       return saved;
     },
   });
@@ -103,9 +110,10 @@ async function manageCategories() {
 async function renderList(el) {
   const $el = $(el).off();
   const canEdit = Auth.can('product.edit');
-  $el.html(UI.pageHeader('Products', canEdit ? `<button class="btn btn-light btn-sm btn-cats"><i class="bi bi-tags"></i><span class="d-none d-sm-inline"> Categories</span></button><button class="btn btn-primary btn-sm btn-add"><i class="bi bi-plus-lg"></i> Add</button>` : '') + `
+  const reserved = await Bookings.reservedByProduct();
+  $el.html(UI.pageHeader('Marble Items', canEdit ? `<button class="btn btn-light btn-sm btn-cats"><i class="bi bi-tags"></i><span class="d-none d-sm-inline"> Categories</span></button><button class="btn btn-primary btn-sm btn-add"><i class="bi bi-plus-lg"></i> Add</button>` : '') + `
     <div class="filters">
-      <div class="input-group flex-grow-2"><input type="search" class="form-control q" placeholder="Search name, SKU, barcode…"><button class="btn btn-outline-secondary btn-scan" aria-label="Scan"><i class="bi bi-upc-scan"></i></button></div>
+      <div class="input-group flex-grow-2"><input type="search" class="form-control q" placeholder="Search marble, size, finish, code…"><button class="btn btn-outline-secondary btn-scan" aria-label="Scan"><i class="bi bi-upc-scan"></i></button></div>
       <select class="form-select f-cat"><option value="">All categories</option>${UI.options(Catalog.allCategories(), '')}</select>
       <select class="form-select f-status"><option value="active">Active</option><option value="low">Low stock</option><option value="out">Out of stock</option><option value="inactive">Inactive</option><option value="all">All</option></select>
     </div>
@@ -123,16 +131,17 @@ async function renderList(el) {
       if (f === 'out') return p.trackStock !== false && p.stock <= 0;
       return true;
     });
-    $el.find('.summary').text(`${list.length} product(s)`);
+    $el.find('.summary').text(`${list.length} item(s)`);
     pager($el.find('.list'), list, (p) => {
       const low = p.trackStock !== false && p.stock <= (p.minStock || 0);
       return `<button class="list-row" data-id="${esc(p.id)}">
-        ${p.image ? `<img class="thumb" src="${p.image}" alt="" loading="lazy">` : UI.avatar(p.name)}
+        ${UI.swatch(p, 'item-swatch')}
         <div class="main"><div class="title">${esc(p.name)} ${p.active ? '' : '<span class="badge text-bg-secondary">Inactive</span>'}</div>
-          <div class="sub">${esc([p.sku, p.barcode, Catalog.category(p.categoryId)?.name].filter(Boolean).join(' · ') || '—')}</div></div>
+          <div class="sub">${esc([Catalog.category(p.categoryId)?.name, p.size, p.thickness, p.finish, p.sku].filter(Boolean).join(' · ') || '—')}</div>
+          ${reserved.get(p.id)?.booked ? `<span class="badge badge-booking">${fmtQty(reserved.get(p.id).booked)} booked</span>` : ''}${reserved.get(p.id)?.incoming ? ` <span class="badge badge-incoming">${fmtQty(reserved.get(p.id).incoming)} incoming</span>` : ''}</div>
         <div class="end"><div class="fw-semibold money">${money(p.salePrice)}</div>
           <div class="sub ${low ? 'text-danger fw-semibold' : ''}">${p.trackStock === false ? 'service' : `${fmtQty(p.stock)} ${esc(p.unit)}`}</div></div></button>`;
-    }, 60, UI.emptyState('No products found', 'box-seam', canEdit ? '<button class="btn btn-primary btn-sm mt-3 btn-add">Add product</button>' : ''));
+    }, 60, UI.emptyState('No marble items found', 'gem', canEdit ? '<button class="btn btn-primary btn-sm mt-3 btn-add">Add marble item</button>' : ''));
   };
   draw();
   $el.on('input', '.q', debounce(draw, 150));

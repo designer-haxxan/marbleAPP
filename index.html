@@ -3,27 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Offline-first point of sale with sales, purchases, stock, accounts and reports.">
-  <meta name="theme-color" content="#4f46e5">
+  <meta name="description" content="Offline-first marble factory management: advance bookings, deliveries, sales, yard stock and accounts.">
+  <meta name="theme-color" content="#f3f0ea">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://eposwala.com https://cdn.jsdelivr.net; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="SaleAPP POS">
+  <meta name="apple-mobile-web-app-title" content="Marble Factory">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/playfair-display@5.1.0/index.css">
   <link rel="stylesheet" href="css/app.css">
-  <title>SaleAPP POS</title>
+  <title>Marble Factory</title>
 </head>
 <body>
   <!-- Splash / loading screen -->
   <div id="splash">
     <div class="splash-logo"><img src="icons/icon-192.png" alt=""></div>
-    <div class="splash-name mt-3">SaleAPP POS</div>
+    <div class="splash-name mt-3">Marble Factory</div>
     <div class="splash-bar" role="status"><span class="visually-hidden">Loading</span></div>
     <div id="splash-error" class="text-danger small mt-3 px-4 text-center"></div>
   </div>
@@ -31,61 +32,61 @@
   <!-- Login -->
   <div id="view-login" class="d-none">
     <div class="auth">
-      <div class="auth-bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><div class="grid-lines"></div></div>
+      <div class="auth-bg" aria-hidden="true"><span class="sheen"></span></div>
       <div class="auth-inner">
         <section class="auth-hero">
           <div class="brand-row">
             <div class="brand-mark"><img src="icons/icon-192.png" alt=""></div>
-            <div><div class="name">SaleAPP POS</div><div class="tag">Point of Sale · Inventory · Accounts</div></div>
+            <div><div class="name">Marble Factory</div><div class="tag">Bookings · Deliveries · Yard · Accounts</div></div>
           </div>
-          <h1>Run your whole business <span class="grad">from one app.</span></h1>
-          <p class="lead-sm">Sell, buy, track stock and keep your accounts — for any shop, wholesaler or distributor. Works even without internet.</p>
+          <h1>Every slab accounted for, <span class="grad">from booking to delivery.</span></h1>
+          <p class="lead-sm">Take advance orders, deliver them piece by piece, adjust the advance on each invoice and always know what is still pending. Works even without internet.</p>
           <ul class="feature-chips">
+            <li><i class="bi bi-calendar2-check"></i>Advance booking</li>
+            <li><i class="bi bi-truck"></i>Part delivery</li>
+            <li><i class="bi bi-bricks"></i>Yard stock</li>
+            <li><i class="bi bi-journal-check"></i>Party ledgers</li>
             <li><i class="bi bi-wifi-off"></i>Works offline</li>
-            <li><i class="bi bi-box-seam"></i>Inventory</li>
-            <li><i class="bi bi-journal-check"></i>Accounts &amp; ledgers</li>
-            <li><i class="bi bi-upc-scan"></i>Barcode</li>
-            <li><i class="bi bi-printer"></i>Bluetooth receipts</li>
             <li><i class="bi bi-translate"></i><span class="ur-chip">اردو رسید</span></li>
           </ul>
           <div class="hero-art" aria-hidden="true">
-            <svg viewBox="0 0 520 330" xmlns="http://www.w3.org/2000/svg">
+            <svg viewBox="0 0 560 300" xmlns="http://www.w3.org/2000/svg">
               <defs>
-                <linearGradient id="hg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="1" stop-color="#ffffff" stop-opacity=".06"/></linearGradient>
-                <linearGradient id="hg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5b4fc"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
-                <linearGradient id="hg3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0abfc"/><stop offset="1" stop-color="#c026d3"/></linearGradient>
+                <pattern id="p-white" patternUnits="userSpaceOnUse" width="220" height="220"><image href="images/swatch-carrara.jpg" width="220" height="220"/></pattern>
+                <pattern id="p-green" patternUnits="userSpaceOnUse" width="220" height="220"><image href="images/swatch-verde.jpg" width="220" height="220"/></pattern>
+                <pattern id="p-beige" patternUnits="userSpaceOnUse" width="220" height="220"><image href="images/swatch-botticino.jpg" width="220" height="220"/></pattern>
+                <linearGradient id="g-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6e2a8"/><stop offset=".5" stop-color="#c79f4c"/><stop offset="1" stop-color="#f0d690"/></linearGradient>
+                <linearGradient id="g-shade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient>
               </defs>
+              <!-- slabs leaning on an A-frame -->
+              <ellipse cx="170" cy="278" rx="170" ry="14" fill="#000" opacity=".45"/>
+              <g class="slab s1"><path d="M30 262 L72 52 L172 40 L132 262 Z" fill="url(#p-green)"/><path d="M132 262 L172 40 L182 44 L142 262 Z" fill="url(#p-green)"/><path d="M132 262 L172 40 L182 44 L142 262 Z" fill="url(#g-shade)"/></g>
+              <g class="slab s2"><path d="M96 266 L132 72 L240 60 L206 266 Z" fill="url(#p-beige)"/><path d="M206 266 L240 60 L250 64 L216 266 Z" fill="url(#p-beige)"/><path d="M206 266 L240 60 L250 64 L216 266 Z" fill="url(#g-shade)"/></g>
+              <g class="slab s3"><path d="M166 270 L194 96 L312 84 L286 270 Z" fill="url(#p-white)"/><path d="M286 270 L312 84 L322 88 L296 270 Z" fill="url(#p-white)"/><path d="M286 270 L312 84 L322 88 L296 270 Z" fill="url(#g-shade)"/></g>
+              <rect x="22" y="268" width="296" height="8" rx="4" fill="url(#g-gold)"/>
+              <!-- booking ticket -->
               <g class="float-a">
-                <rect x="40" y="30" width="330" height="220" rx="22" fill="url(#hg1)" stroke="rgba(255,255,255,.25)"/>
-                <circle cx="66" cy="54" r="5" fill="#f87171"/><circle cx="82" cy="54" r="5" fill="#fbbf24"/><circle cx="98" cy="54" r="5" fill="#34d399"/>
-                <rect x="64" y="78" width="120" height="12" rx="6" fill="rgba(255,255,255,.55)"/>
-                <rect x="64" y="98" width="80" height="22" rx="8" fill="#fff"/>
-                <rect class="bar" x="70"  y="170" width="26" height="54"  rx="6" fill="url(#hg2)" style="animation-delay:.1s"/>
-                <rect class="bar" x="110" y="150" width="26" height="74"  rx="6" fill="url(#hg2)" style="animation-delay:.2s"/>
-                <rect class="bar" x="150" y="180" width="26" height="44"  rx="6" fill="url(#hg2)" style="animation-delay:.3s"/>
-                <rect class="bar" x="190" y="130" width="26" height="94"  rx="6" fill="url(#hg2)" style="animation-delay:.4s"/>
-                <rect class="bar" x="230" y="145" width="26" height="79"  rx="6" fill="url(#hg2)" style="animation-delay:.5s"/>
-                <rect class="bar" x="270" y="110" width="26" height="114" rx="6" fill="url(#hg3)" style="animation-delay:.6s"/>
-                <rect class="bar" x="310" y="125" width="26" height="99"  rx="6" fill="url(#hg2)" style="animation-delay:.7s"/>
+                <rect x="346" y="62" width="196" height="176" rx="18" fill="#fffdf8"/>
+                <rect x="366" y="84" width="92" height="10" rx="5" fill="#1b1c1f"/><rect x="366" y="102" width="64" height="7" rx="3.5" fill="#b9b3a6"/>
+                <rect x="482" y="82" width="42" height="18" rx="9" fill="url(#g-gold)"/>
+                <g fill="url(#g-gold)">
+                  <rect x="366" y="132" width="26" height="34" rx="4"/><rect x="399" y="132" width="26" height="34" rx="4"/>
+                </g>
+                <g fill="#efebe2" stroke="#cfc6b3" stroke-dasharray="3 3">
+                  <rect x="432" y="132" width="26" height="34" rx="4"/><rect x="465" y="132" width="26" height="34" rx="4"/><rect x="498" y="132" width="26" height="34" rx="4"/>
+                </g>
+                <rect x="366" y="188" width="158" height="8" rx="4" fill="#efebe2"/><rect class="grow" x="366" y="188" width="64" height="8" rx="4" fill="#1f6f54"/>
+                <rect x="366" y="208" width="58" height="8" rx="4" fill="#b9b3a6"/><rect x="474" y="207" width="50" height="11" rx="5.5" fill="#1b1c1f"/>
               </g>
-              <g class="float-b">
-                <path d="M392 70 h96 a10 10 0 0 1 10 10 v170 l-12 -8 l-12 8 l-12 -8 l-12 8 l-12 -8 l-12 8 l-12 -8 l-12 8 l-12 -8 V80 a10 10 0 0 1 10 -10z" fill="#fff"/>
-                <rect x="410" y="92" width="64" height="9" rx="4.5" fill="#6366f1"/>
-                <rect x="404" y="114" width="76" height="6" rx="3" fill="#e5e7eb"/><rect x="404" y="128" width="58" height="6" rx="3" fill="#e5e7eb"/>
-                <rect x="404" y="142" width="70" height="6" rx="3" fill="#e5e7eb"/><rect x="404" y="156" width="48" height="6" rx="3" fill="#e5e7eb"/>
-                <rect x="404" y="178" width="76" height="2" fill="#c7d2fe"/>
-                <rect x="404" y="190" width="40" height="10" rx="5" fill="#111827"/><rect x="452" y="190" width="28" height="10" rx="5" fill="#16a34a"/>
-                <g transform="translate(410 208)"><rect width="2" height="18" fill="#111827"/><rect x="5" width="1" height="18" fill="#111827"/><rect x="9" width="3" height="18" fill="#111827"/><rect x="15" width="1" height="18" fill="#111827"/><rect x="19" width="2" height="18" fill="#111827"/><rect x="24" width="1" height="18" fill="#111827"/><rect x="28" width="3" height="18" fill="#111827"/><rect x="34" width="2" height="18" fill="#111827"/><rect x="39" width="1" height="18" fill="#111827"/><rect x="43" width="3" height="18" fill="#111827"/><rect x="49" width="2" height="18" fill="#111827"/><rect x="54" width="1" height="18" fill="#111827"/><rect x="58" width="3" height="18" fill="#111827"/></g>
-              </g>
-              <g class="float-b"><circle cx="34" cy="272" r="26" fill="#fbbf24"/><circle cx="34" cy="272" r="18" fill="none" stroke="#fde68a" stroke-width="3"/><text x="34" y="279" text-anchor="middle" font-size="18" font-weight="800" fill="#92400e">Rs</text></g>
-              <g class="float-a"><rect x="300" y="262" width="62" height="50" rx="8" fill="#22d3ee"/><path d="M300 278 h62" stroke="#0e7490" stroke-width="3"/><rect x="322" y="262" width="18" height="16" fill="#67e8f9"/></g>
+              <g class="float-b"><circle cx="352" cy="244" r="26" fill="url(#g-gold)"/><path d="M341 244 l8 8 l15 -16" fill="none" stroke="#2a210b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g>
             </svg>
           </div>
         </section>
 
         <section class="auth-card" aria-labelledby="login-title">
+          <div class="auth-card-seal" aria-hidden="true"><img src="icons/icon-192.png" alt=""></div>
           <h2 id="login-title">Welcome back</h2>
-          <div class="sub">Sign in to your shop to continue</div>
+          <div class="sub">Sign in to your factory to continue</div>
           <div id="login-notice" class="alert alert-warning small d-none"></div>
           <form id="login-form" novalidate>
             <div class="field">
@@ -103,7 +104,7 @@
             <button type="submit" class="btn btn-grad btn-login w-100" id="login-btn"><span>Sign in</span><i class="bi bi-arrow-right"></i></button>
           </form>
           <div class="auth-foot" id="login-conn"></div>
-          <div class="text-center small mt-2" style="color:#8a8fa3">Internet is needed to sign in. After that the app works offline.</div>
+          <div class="auth-hint">Internet is needed to sign in. After that the app works offline.</div>
         </section>
       </div>
     </div>
@@ -112,13 +113,13 @@
   <!-- Application -->
   <div id="view-app" class="d-none">
     <aside id="sidebar" class="d-none d-lg-flex flex-column">
-      <div class="sidebar-brand"><div class="logo"><img src="icons/icon-192.png" alt=""></div> <span id="brand-name">SaleAPP POS</span></div>
+      <div class="sidebar-brand"><div class="logo"><img src="icons/icon-192.png" alt=""></div> <span id="brand-name">Marble Factory</span></div>
       <nav class="nav flex-column flex-grow-1 overflow-auto nav-menu" aria-label="Main"></nav>
     </aside>
     <div class="app-main">
       <header class="app-topbar">
         <button class="btn btn-link text-body d-lg-none px-1" data-bs-toggle="offcanvas" data-bs-target="#menu-offcanvas" aria-label="Menu"><i class="bi bi-list fs-4"></i></button>
-        <div class="fw-semibold text-truncate flex-grow-1" id="topbar-title">Dashboard</div>
+        <div class="text-truncate flex-grow-1" id="topbar-title">Factory Floor</div>
         <span id="conn-badge" class="badge rounded-pill conn-online" title="Connection status"><i class="bi bi-wifi"></i> <span>Online</span></span>
         <div class="dropdown">
           <button class="avatar-btn ms-1" id="user-avatar" data-bs-toggle="dropdown" aria-label="Account"><i class="bi bi-person"></i></button>
@@ -134,10 +135,10 @@
       <main id="content" tabindex="-1"></main>
     </div>
     <nav id="bottom-nav" class="d-lg-none" aria-label="Quick navigation">
-      <a href="#/dashboard" data-route="dashboard"><i class="bi bi-house"></i><span>Home</span></a>
-      <a href="#/sales" data-route="sales"><i class="bi bi-receipt"></i><span>Sales</span></a>
+      <a href="#/dashboard" data-route="dashboard"><i class="bi bi-house-door"></i><span>Home</span></a>
+      <a href="#/bookings" data-route="bookings"><i class="bi bi-calendar2-check"></i><span>Bookings</span></a>
       <a href="#/pos" data-route="pos" class="nav-sell"><i class="bi bi-cart-plus-fill"></i><span>Sell</span></a>
-      <a href="#/products" data-route="products"><i class="bi bi-box-seam"></i><span>Products</span></a>
+      <a href="#/products" data-route="products"><i class="bi bi-gem"></i><span>Marble</span></a>
       <a href="#" data-bs-toggle="offcanvas" data-bs-target="#menu-offcanvas"><i class="bi bi-grid"></i><span>More</span></a>
     </nav>
   </div>

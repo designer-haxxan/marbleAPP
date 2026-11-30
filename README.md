@@ -1,10 +1,12 @@
-# SaleAPP POS
+# Marble Factory
 
-Offline-first, mobile-first Point of Sale as a static PWA (no build step).
+Offline-first, mobile-first app for a marble factory (advance bookings, part deliveries, sales, yard stock and accounts) as a static PWA (no build step).
 HTML5 · ES modules · jQuery · Bootstrap 5 · Bootstrap Icons · IndexedDB · Service Worker · eposwala login API.
 
 ## Features
 
+- **Advance bookings** (customer and supplier): book e.g. 10 pieces at an agreed rate with an advance, then deliver or receive them in parts. See [Advance bookings](#advance-bookings).
+- **Marble items**: stone colour, size, thickness, finish, photo or marble swatch; units such as pcs, sq ft, slab, tile, rft, ton.
 - **POS sales**: search, camera/hardware barcode scan, cart with qty/rate/discount, bill discount, tax, cash/bank/credit/partial payments, change calculation, hold/resume, edit, void, returns, receipt printing. The cart survives page refresh.
 - **Purchases**: suppliers, purchase rate, discount, paid/remaining, edit, void, returns. Can update product cost from the latest purchase.
 - **Products & categories**: SKU, barcode (scan or generate EAN-13), unit, purchase/sale/wholesale prices, opening/min stock, compressed images, services (no stock).
@@ -14,6 +16,21 @@ HTML5 · ES modules · jQuery · Bootstrap 5 · Bootstrap Icons · IndexedDB · 
 - **Reports** (print + CSV): daily sales, sales by range, sales/purchase returns, product-wise sales/purchases, customer/supplier ledgers, receivables, payables, cash book, account ledger, daily closing, stock (as of date), profit summary.
 - **Backup & restore**: versioned JSON with checksum, validation preview, replace or merge.
 - **PWA**: installable, works fully offline after the first online login.
+
+## Advance bookings
+
+| Step | Customer booking | Supplier booking |
+|---|---|---|
+| Book | quantities, rate, discount, expected date, advance. No stock or sales entry yet. | same, advance paid to the supplier |
+| Part delivery | **Deliver & sell** creates a normal sale invoice (stock out) | **Receive goods** creates a normal purchase (stock in), with **Sell these now** |
+| Money | choose how much of the advance to adjust and how much is paid now; the rest stays on the party account | same |
+| Finish | completes when nothing is pending, or cancel (optionally refunding the unused advance) | same |
+
+- An advance is an ordinary cash-book receipt / payment carrying the booking number, so party ledgers stay correct. Take booking advances from the booking itself: a general cash-book entry is not linked to a booking.
+- Delivered quantities and unused advance are **derived** from the non-void documents of the booking. Voiding a delivery makes its quantity pending again and frees its advance. An advance already used by a delivery cannot be voided first.
+- A delivery cannot be edited; void it and deliver again. A **sale return** is an ordinary return and does not make the quantity pending on the booking again.
+- Booked quantities do not block normal sales. *Yard Stock* shows **Booked**, **Free** and **Incoming** per item, and the sale screen reminds you when the selected customer has pending bookings.
+- Reports: **Pending bookings** and **Booked vs yard stock**.
 
 ## Architecture
 
@@ -26,8 +43,9 @@ js/app.js               Boot, auth gate + session expiry, router (lazy-loaded mo
 js/config.js            Login API base URL, support phone, app/schema/backup versions
 js/core/                utils, settings (LocalStorage), UI helpers, shared views
 js/db/                  IndexedDB wrapper (atomic multi-store transactions) + schema
-js/services/            auth, catalog (in-memory search index), posting engine, backup
-js/modules/             dashboard, pos (sale + purchase), documents, products, stock, parties, vouchers, accounts, settings, backup
+js/services/            auth, catalog (in-memory search index), posting engine, advance bookings, backup
+js/modules/             dashboard, pos (sale + purchase), bookings, documents, products, stock, parties, vouchers, accounts, settings, backup
+images/                  marble textures and swatches
 js/reports/             reports
 js/printer/             ESC/POS encoder, receipt builder, Bluetooth/RawBT/browser printing
 js/scanner/             camera scanning + keyboard-wedge scanner detection
@@ -37,10 +55,10 @@ js/scanner/             camera scanning + keyboard-wedge scanner detection
 
 | Where | What |
 |---|---|
-| IndexedDB `disterp_pos` | All business data: products, categories, customers, suppliers, accounts, sales + items, purchases + items, returns, vouchers, **ledger entries**, **stock moves**, adjustments, held sales, audit log, counters |
-| LocalStorage | Settings (business profile, tax, prefixes, printer, theme), device preferences, `disterp.session` (`{ token, expiresAt, username }`), `disterp.settings`, `disterp.pref.*`, `disterp.draft.*`, and the shared phone id `minipos.deviceId` |
+| IndexedDB `marblefactory_pos` | All business data: advance bookings, products, categories, customers, suppliers, accounts, sales + items, purchases + items, returns, vouchers, **ledger entries**, **stock moves**, adjustments, held sales, audit log, counters |
+| LocalStorage | Settings (business profile, tax, prefixes, printer, theme), device preferences, `marblefactory.session` (`{ token, expiresAt, username }`), `marblefactory.settings`, `marblefactory.pref.*`, `marblefactory.draft.*`, and the shared phone id `minipos.deviceId` |
 
-**Shared origin.** Every GitHub Pages site under `designer-haxxan.github.io` is the *same origin*, so all of them share one IndexedDB, LocalStorage and Cache Storage. This app therefore namespaces everything with `CONFIG.APP_ID` (`disterp`): database `disterp_pos`, keys `disterp.*`, caches `disterp-v*`. Its service worker deletes only its own caches, and rebuilds its cache if another app deleted it. The old shared database `saleapp_pos` (also used by AgriSale / pharmaSaleApp) is never modified. *Backup & Restore* offers to import it after showing its record counts. If you copy this app for another shop, **change `APP_ID`** in `js/config.js` and `service-worker.js`.
+**Shared origin.** Every GitHub Pages site under `designer-haxxan.github.io` is the *same origin*, so all of them share one IndexedDB, LocalStorage and Cache Storage. This app therefore namespaces everything with `CONFIG.APP_ID` (`marblefactory`): database `marblefactory_pos`, keys `marblefactory.*`, caches `marblefactory-v*`. It does not read DistERP's `disterp_pos`; to move data from there, export a backup in that app and import it here. Its service worker deletes only its own caches, and rebuilds its cache if another app deleted it. The old shared database `saleapp_pos` (also used by AgriSale / pharmaSaleApp) is never modified. *Backup & Restore* offers to import it after showing its record counts. If you copy this app for another shop, **change `APP_ID`** in `js/config.js` and `service-worker.js`.
 
 **Data integrity.** Each operation (sale, purchase, return, voucher, adjustment, edit, void) runs in **one IndexedDB transaction**. That transaction writes:
 
@@ -67,7 +85,7 @@ POST /api/login   Content-Type: application/json
 
 - **Login requires internet.** Each error code is shown as a specific message; anything else shows "Login failed. Try again."
 - **One device per account.** `deviceId` is a UUID created once per browser and stored in `localStorage["minipos.deviceId"]`. The server binds the account to it, and logging out does not remove the binding. Moving to another phone goes through support (`CONFIG.SUPPORT_PHONE`).
-- **Session.** `{ token, expiresAt, username }` is stored verbatim in `localStorage["disterp.session"]`. The POS works offline, including across restarts, until `expiresAt`. When it passes, the app returns to the login screen, both at startup and during use (checked every minute and on every navigation). Passwords are never stored.
+- **Session.** `{ token, expiresAt, username }` is stored verbatim in `localStorage["marblefactory.session"]`. The POS works offline, including across restarts, until `expiresAt`. When it passes, the app returns to the login screen, both at startup and during use (checked every minute and on every navigation). Passwords are never stored.
 - **Logout** only clears the local session; the API has no logout endpoint.
 - **Permissions.** The logged-in account is the shop owner and gets every POS function. If the server ever adds a `role` field (`manager` / `cashier`) to the login response, the app's role permissions apply automatically.
 
@@ -98,7 +116,9 @@ Then open http://localhost:8765.
 
 ### 3. Deploy
 
-**GitHub Pages:** this repository is served from branch `main`, folder `/ (root)` (*Settings → Pages*), at https://designer-haxxan.github.io/DistERP/. All paths are relative, so the app works from that sub-path. `.nojekyll` makes Pages serve the files unchanged. Login from `github.io` only works once the eposwala API allows the origin `https://designer-haxxan.github.io` (see CORS above).
+**Before publishing:** this app was built from a copy of DistERP. Check that the git remote and `CNAME` point to the marble factory's own repository and domain, not DistERP's.
+
+**GitHub Pages:** serve the repository from branch `main`, folder `/ (root)` (*Settings → Pages*). All paths are relative, so the app works from that sub-path. `.nojekyll` makes Pages serve the files unchanged. Login from `github.io` only works once the eposwala API allows the origin `https://designer-haxxan.github.io` (see CORS above).
 
 
 Host the folder on **https://eposwala.com** (e.g. an IIS site or virtual directory next to `/api`), or on any other HTTPS host once the API allows that origin. **HTTPS is required** for the service worker, camera and Web Bluetooth.

@@ -142,6 +142,7 @@ async function renderDetail(el, id) {
         <dt class="col-5 col-sm-3">Date</dt><dd class="col-7 col-sm-9">${fmtDate(v.date)}</dd>
         ${v.method ? `<dt class="col-5 col-sm-3">Method / Ref</dt><dd class="col-7 col-sm-9">${esc(v.method)}</dd>` : ''}
         ${v.note ? `<dt class="col-5 col-sm-3">Note</dt><dd class="col-7 col-sm-9">${esc(v.note)}</dd>` : ''}
+        ${v.bookingId ? `<dt class="col-5 col-sm-3">Booking</dt><dd class="col-7 col-sm-9"><a href="#/bookings/${encodeURIComponent(v.bookingId)}">${esc(v.bookingNo)}</a> · ${v.bookingRefund ? 'advance refund' : 'advance'}</dd>` : ''}
         <dt class="col-5 col-sm-3">Entered by</dt><dd class="col-7 col-sm-9">${esc(v.userName)} · ${fmtDateTime(v.createdAt)}</dd>
       </dl></div></div>
     ${entries.length ? `<h2 class="h6">Ledger entries</h2><div class="list-card mb-3">${(await Promise.all(entries.map(async (e) => `<div class="list-row"><div class="main"><div class="title">${esc(await nameOf(e.accountId))}</div><div class="sub">${esc(e.memo)}</div></div><div class="end money">${e.debit ? 'Dr ' + fmtNum(e.debit) : 'Cr ' + fmtNum(e.credit)}</div></div>`))).join('')}</div>` : ''}`);

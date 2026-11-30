@@ -6,13 +6,14 @@ export const DB_NAME = `${CONFIG.APP_ID}_pos`;
 export const LEGACY_DB_NAME = 'saleapp_pos';
 // Version 2 has the same stores as version 1. It exists because a build of another project was briefly deployed
 // here and upgraded phones' databases to v2; opening with v1 would then fail with a VersionError.
-export const DB_VERSION = 2;
+// Version 3 adds advance bookings.
+export const DB_VERSION = 3;
 
 // Stores that make up the business data (included in backups).
 export const DATA_STORES = [
   'categories', 'products', 'customers', 'suppliers', 'accounts',
   'sales', 'saleItems', 'purchases', 'purchaseItems', 'saleReturns', 'purchaseReturns',
-  'vouchers', 'entries', 'stockMoves', 'adjustments', 'holds', 'auditLog', 'meta',
+  'vouchers', 'entries', 'stockMoves', 'adjustments', 'holds', 'auditLog', 'meta', 'bookings',
 ];
 
 const STORES = {
@@ -64,5 +65,20 @@ export function upgrade(db, oldVersion, t) {
     t.objectStore('meta').put({ key: 'createdAt', value: now });
   }
   // v2: no structural change (see DB_VERSION). Extra stores left by that other build are ignored.
-  // Future migrations: if (oldVersion < 3) { ... }
+  if (oldVersion < 3) {
+    // Advance bookings. Deliveries and advances are ordinary sales / purchases / vouchers carrying a bookingId
+    // (indexes below only contain records that have one).
+    if (!db.objectStoreNames.contains('bookings')) {
+      const os = db.createObjectStore('bookings', { keyPath: 'id' });
+      os.createIndex('number', 'number', { unique: true });
+      os.createIndex('date', 'date');
+      os.createIndex('partyId', 'partyId');
+    }
+    for (const name of ['sales', 'purchases', 'vouchers']) {
+      const os = t.objectStore(name);
+      if (!os.indexNames.contains('bookingId')) os.createIndex('bookingId', 'bookingId');
+    }
+    t.objectStore('meta').put({ key: 'schemaVersion', value: 2 });
+  }
+  // Future migrations: if (oldVersion < 4) { ... }
 }

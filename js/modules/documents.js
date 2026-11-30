@@ -15,9 +15,10 @@ const K = {
 };
 
 function statusBadge(d) {
-  if (d.status === 'void') return '<span class="badge text-bg-danger">Void</span>';
-  if (d.balance > 0.004) return `<span class="badge text-bg-warning">${d.paid > 0 ? 'Partial' : 'Credit'}</span>`;
-  return '';
+  const booked = d.bookingId ? ' <span class="badge badge-booking"><i class="bi bi-calendar2-check me-1"></i>Booking</span>' : '';
+  if (d.status === 'void') return '<span class="badge text-bg-danger">Void</span>' + booked;
+  if (d.balance > 0.004) return `<span class="badge text-bg-warning">${d.paid > 0 || d.advanceApplied > 0 ? 'Partial' : 'Credit'}</span>` + booked;
+  return booked;
 }
 
 // ---------- lists ----------
@@ -37,8 +38,8 @@ async function renderList(el, kind) {
     const list = docs.filter((d) => (!q || `${d.number} ${d[k.party]}`.toLowerCase().includes(q))
       && (!s || (s === 'void' ? d.status === 'void' : d.status !== 'void' && d.balance > 0.004)));
     const live = list.filter((d) => d.status !== 'void');
-    const tot = live.reduce((a, d) => a + d.total, 0); const paid = live.reduce((a, d) => a + d.paid, 0);
-    $el.find('.summary').html([['Documents', live.length, false], ['Total', tot, true], ['Paid', paid, true], ['Due', tot - paid, true]]
+    const tot = live.reduce((a, d) => a + d.total, 0); const due = live.reduce((a, d) => a + d.balance, 0);
+    $el.find('.summary').html([['Documents', live.length, false], ['Total', tot, true], ['Settled', tot - due, true], ['Due', due, true]]
       .map(([l, v, m]) => `<div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">${l}</div><div class="fw-bold money">${m ? money(v) : v}</div></div></div></div>`).join(''));
     pager($el.find('.list'), list, (d) => `<a class="list-row" href="#/${k.list}/${encodeURIComponent(d.id)}">
       <div class="main"><div class="title">${esc(d.number)} ${statusBadge(d)}</div><div class="sub">${esc(d[k.party])} · ${d.date === today() ? fmtTime(d.createdAt) : fmtDate(d.date)} · ${d.itemCount} item(s)</div></div>
@@ -66,7 +67,7 @@ async function renderDoc(el, kind, id) {
   const returns = (await idb.getAllByIndex(k.retStore, k.fk, id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const liveReturns = returns.filter((r) => r.status !== 'void');
   const isVoid = d.status === 'void';
-  const canEdit = !isVoid && !liveReturns.length && Auth.can(kind === 'sale' ? 'sale.edit' : 'purchase.manage');
+  const canEdit = !isVoid && !d.bookingId && !liveReturns.length && Auth.can(kind === 'sale' ? 'sale.edit' : 'purchase.manage');
   const canReturn = !isVoid && Auth.can(kind === 'sale' ? 'sale.return' : 'purchase.manage');
   const canVoid = !isVoid && !liveReturns.length && Auth.can(kind === 'sale' ? 'sale.void' : 'purchase.manage');
   const partyLink = d[k.partyId] ? `<a href="#/${k.partyRoute}/${encodeURIComponent(d[k.partyId])}">${esc(d[k.party])}</a>` : esc(d[k.party]);
@@ -78,6 +79,7 @@ async function renderDoc(el, kind, id) {
         ${!canEdit && !canReturn && !canVoid ? '<li><span class="dropdown-item-text small text-body-secondary">No actions available</span></li>' : ''}
       </ul></div>`, `#/${k.list}`) + `
     ${isVoid ? `<div class="alert alert-danger">Voided ${fmtDateTime(d.voidedAt)} by ${esc(d.voidedBy)}${d.voidReason ? ': ' + esc(d.voidReason) : ''}. Stock and ledger effects were reversed.</div>` : ''}
+    ${d.bookingId ? `<a class="booking-link mb-3" href="#/bookings/${encodeURIComponent(d.bookingId)}"><i class="bi bi-calendar2-check"></i><span>${kind === 'sale' ? 'Delivery' : 'Received'} against booking <b>${esc(d.bookingNo)}</b></span><i class="bi bi-chevron-right ms-auto"></i></a>` : ''}
     <div class="row g-3">
       <div class="col-lg-8">
         <div class="card mb-3"><div class="card-body">
@@ -98,6 +100,7 @@ async function renderDoc(el, kind, id) {
             ${d.discount ? `<tr><td>Discount</td><td class="text-end money">−${fmtNum(d.discount)}</td></tr>` : ''}
             ${d.tax ? `<tr><td>Tax (${d.taxRate}%)</td><td class="text-end money">${fmtNum(d.tax)}</td></tr>` : ''}
             <tr class="fw-bold border-top"><td>Total</td><td class="text-end money">${money(d.total)}</td></tr>
+            ${d.advanceApplied ? `<tr><td>Advance adjusted</td><td class="text-end money">${fmtNum(d.advanceApplied)}</td></tr>` : ''}
             <tr><td>Paid (${esc(d.paymentAccountName)})</td><td class="text-end money">${fmtNum(d.paid)}</td></tr>
             ${d.change ? `<tr><td>Change given</td><td class="text-end money">${fmtNum(d.change)}</td></tr>` : ''}
             <tr class="${d.balance > 0.004 ? 'text-warning-emphasis fw-semibold' : ''}"><td>Balance due</td><td class="text-end money">${fmtNum(d.balance)}</td></tr>
@@ -108,6 +111,8 @@ async function renderDoc(el, kind, id) {
           <div><span class="text-body-secondary">Created:</span> ${fmtDateTime(d.createdAt)}</div>
           ${d.edited ? `<div><span class="text-body-secondary">Last edited:</span> ${fmtDateTime(d.updatedAt)}</div>` : ''}
           ${d.refNo ? `<div><span class="text-body-secondary">Supplier invoice:</span> ${esc(d.refNo)}</div>` : ''}
+          ${d.vehicleNo ? `<div><span class="text-body-secondary">Vehicle:</span> ${esc(d.vehicleNo)}</div>` : ''}
+          ${d.driver ? `<div><span class="text-body-secondary">Driver:</span> ${esc(d.driver)}</div>` : ''}
           ${d.note ? `<div><span class="text-body-secondary">Note:</span> ${esc(d.note)}</div>` : ''}
         </div></div>
       </div></div>`);
@@ -147,7 +152,7 @@ export async function returnDialog(kind, d) {
       </div>`,
     onShown: ($m) => {
       let refundTouched = false;
-      const upd = () => { const t = calc($m); $m.find('.rt').text(money(t).replace(/&amp;/g, '&')); if (!refundTouched || !hasParty) $m.find('[name=refund]').val(hasParty && d.balance > 0.004 ? 0 : t); };
+      const upd = () => { const t = calc($m); $m.find('.rt').text(money(t).replace(/&amp;/g, '&')); if (!refundTouched || !hasParty) $m.find('[name=refund]').val(hasParty && (d.balance > 0.004 || d.advanceApplied > 0) ? 0 : t); };
       $m.on('input', '[name^=q]', upd);
       $m.on('input', '[name=refund]', () => { refundTouched = true; });
       $m.find('.btn-all').on('click', () => { $m.find('[name^=q]').each(function () { this.value = this.dataset.max; }); upd(); });

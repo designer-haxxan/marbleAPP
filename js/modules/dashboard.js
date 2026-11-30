@@ -8,6 +8,8 @@ import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
 import * as Posting from '../services/posting.js';
 import * as Backup from '../services/backup.js';
+import * as Bookings from '../services/bookings.js';
+import { bookingCard } from './bookings.js';
 
 const $ = window.jQuery;
 
@@ -43,7 +45,7 @@ async function weekFigures() {
   const byDay = Object.fromEntries(days.map((d) => [d, { date: d, total: 0, count: 0 }]));
   for (const s of sales) if (s.status !== 'void' && byDay[s.date]) { byDay[s.date].total += s.total; byDay[s.date].count++; }
   const prod = new Map();
-  for (const i of items) { const x = prod.get(i.productId) || { name: i.name, amount: 0, qty: 0 }; x.amount += i.amount; x.qty += i.qty; prod.set(i.productId, x); }
+  for (const i of items) { const x = prod.get(i.productId) || { id: i.productId, name: i.name, amount: 0, qty: 0 }; x.amount += i.amount; x.qty += i.qty; prod.set(i.productId, x); }
   return { days: days.map((d) => ({ ...byDay[d], total: round2(byDay[d].total) })), top: [...prod.values()].sort((a, b) => b.amount - a.amount).slice(0, 5) };
 }
 
@@ -108,7 +110,14 @@ export default {
     this.destroy();
     const $el = $(el);
     const u = Auth.user();
-    const [f, bal, wk] = await Promise.all([todayFigures(), Posting.allBalances(), weekFigures()]);
+    const [f, bal, wk, bookings] = await Promise.all([todayFigures(), Posting.allBalances(), weekFigures(), Bookings.loadAll()]);
+    const custB = bookings.filter((b) => b.booking.kind === 'sale');
+    const active = custB.filter((b) => b.active).sort((a, b) => (a.booking.dueDate || '9999').localeCompare(b.booking.dueDate || '9999'));
+    const overdue = active.filter((b) => b.overdue).length;
+    const pendingQty = active.reduce((a, b) => a + b.pending, 0);
+    const pendingValue = active.reduce((a, b) => a + b.pendingValue, 0);
+    const held = custB.reduce((a, b) => a + Math.max(0, b.advance.available), 0);
+    const incoming = Auth.can('purchase.manage') ? bookings.filter((b) => b.booking.kind === 'purchase' && b.active) : [];
     let rec = 0; let pay = 0; let cash = 0;
     for (const [id, b] of bal) {
       if (id.startsWith('C:') && b.balance > 0) rec += b.balance;
@@ -132,6 +141,7 @@ export default {
       <div class="min-w-0"><div class="t">${title}</div><div class="s">${sub}</div></div></a></div>`);
     const kpi = (icon, tint, label, valueAttr, href) => `<div class="col-6 col-lg-3"><${href ? `a href="${href}"` : 'div'} class="stat-card card-body d-block text-decoration-none p-3 h-100">
       <div class="kpi"><div class="icon-chip tint-${tint}"><i class="bi bi-${icon}"></i></div><div class="min-w-0"><div class="l">${label}</div><div class="v money" ${valueAttr}>0</div></div></div></${href ? 'a' : 'div'}></div>`;
+    const canBook = Auth.can('booking.manage');
 
     $el.html(`
       <div class="hero-card">
@@ -139,44 +149,57 @@ export default {
           <div><div class="hello">${greet}, ${esc(u.name.split(' ')[0])}</div><div class="date">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
           <span class="pill"><i class="bi bi-${navigator.onLine ? 'cloud-check' : 'wifi-off'}"></i>${navigator.onLine ? 'Online' : 'Offline'}</span>
         </div>
-        <div class="lbl">Today's sales</div>
+        <div class="lbl">Today's marble sales</div>
         <div class="big money" ${M(f.sales)}>0</div>
         <div class="d-flex flex-wrap gap-2 mt-2 mb-3">
           <span class="pill"><i class="bi bi-receipt"></i>${f.salesCount} invoice${f.salesCount === 1 ? '' : 's'}</span>
-          <span class="pill"><i class="bi bi-arrow-down-circle"></i>In ${esc(cur())} ${fmtNum(f.cashIn)}</span>
+          <span class="pill"><i class="bi bi-arrow-down-circle"></i>Cash in ${esc(cur())} ${fmtNum(f.cashIn)}</span>
           <span class="pill"><i class="bi bi-arrow-up-circle"></i>Out ${esc(cur())} ${fmtNum(f.cashOut)}</span>
         </div>
         <div class="d-flex flex-wrap gap-2">
           ${Auth.can('sale.create') ? '<a class="btn hero-cta" href="#/pos"><i class="bi bi-cart-plus me-1"></i>New sale</a>' : ''}
+          ${canBook ? '<a class="btn btn-outline-light" href="#/bookings/new"><i class="bi bi-calendar2-plus me-1"></i>Advance booking</a>' : ''}
           ${Auth.can('purchase.manage') ? '<a class="btn btn-outline-light" href="#/purchase/new"><i class="bi bi-bag-plus me-1"></i>Purchase</a>' : ''}
-          ${Auth.can('voucher.create') ? '<a class="btn btn-outline-light d-none d-sm-inline-block" href="#/vouchers"><i class="bi bi-cash-coin me-1"></i>Cash book</a>' : ''}
         </div>
       </div>
       ${!navigator.onLine ? '<div class="alert alert-secondary py-2 small"><i class="bi bi-wifi-off me-1"></i>You are offline. Everything you do is saved on this device.</div>' : ''}
       <div class="legacy-hint"></div>
       ${Auth.can('backup.export') && (backupDays === null || backupDays >= 7) ? `<div class="alert alert-warning py-2 small d-flex align-items-center gap-2"><i class="bi bi-shield-exclamation"></i><div class="flex-grow-1">${backupDays === null ? 'No backup has been made on this device yet.' : `Last backup was ${backupDays} days ago.`} Your data only lives on this device.</div><a class="btn btn-sm btn-warning" href="#/backup">Back up</a></div>` : ''}
 
-      <div class="section-title"><h2>Business hub</h2></div>
+      <div class="section-title"><h2>Advance bookings</h2><a href="#/bookings">View all</a></div>
+      <div>
+        <div class="slab-banner mb-2"><div class="row g-3">
+          <div class="col-6 col-lg-3"><div class="sb-l">Active bookings</div><div class="sb-v">${active.length}${overdue ? ` <small class="sb-warn">${overdue} overdue</small>` : ''}</div></div>
+          <div class="col-6 col-lg-3"><div class="sb-l">Pieces / qty pending</div><div class="sb-v">${fmtQty(pendingQty)}</div></div>
+          <div class="col-6 col-lg-3"><div class="sb-l">Value pending</div><div class="sb-v money" ${M(pendingValue)}>0</div></div>
+          <div class="col-6 col-lg-3"><div class="sb-l">Advance held</div><div class="sb-v money sb-gold" ${M(held)}>0</div></div>
+        </div></div>
+        ${active.length ? `<div class="bk-grid">${active.slice(0, 3).map(bookingCard).join('')}</div>`
+          : `<div class="card"><div class="card-body">${UI.emptyState('No pending bookings. Book an order now and deliver it in parts.', 'calendar2-check', canBook ? '<a class="btn btn-primary btn-sm mt-3" href="#/bookings/new">New advance booking</a>' : '')}</div></div>`}
+        ${incoming.length ? `<a class="booking-link mt-2" href="#/bookings/suppliers"><i class="bi bi-truck"></i><span><b>${incoming.length}</b> supplier booking${incoming.length === 1 ? '' : 's'} waiting — ${fmtQty(incoming.reduce((a, b) => a + b.pending, 0))} still to arrive</span><i class="bi bi-chevron-right ms-auto"></i></a>` : ''}
+      </div>
+
+      <div class="section-title"><h2>Factory floor</h2></div>
       <div class="row g-2 stagger">
         ${tile('#/sales', 'receipt', 'indigo', 'Sales', `${f.salesCount} today · ${esc(cur())} ${fmtNum(f.sales)}`)}
-        ${tile('#/purchases', 'bag-check', 'violet', 'Purchases', `${f.purchasesCount} today · ${esc(cur())} ${fmtNum(f.purchases)}`, 'purchase.manage')}
-        ${tile('#/products', 'box-seam', 'cyan', 'Products', `${prods.length} active items`)}
-        ${tile('#/stock', 'boxes', low.length ? 'red' : 'green', 'Inventory', low.length ? `${low.length} low / out of stock` : 'All stock levels fine')}
+        ${tile('#/bookings', 'calendar2-check', 'green', 'Bookings', active.length ? `${active.length} active · ${fmtQty(pendingQty)} pending` : 'Advance orders')}
+        ${tile('#/products', 'gem', 'cyan', 'Marble items', `${prods.length} active items`)}
+        ${tile('#/stock', 'bricks', low.length ? 'red' : 'green', 'Yard stock', low.length ? `${low.length} low / out of stock` : 'All stock levels fine')}
         ${tile('#/customers', 'people', 'pink', 'Customers', `${customers} · due ${esc(cur())} ${fmtNum(rec)}`)}
-        ${tile('#/suppliers', 'truck', 'slate', 'Suppliers', `${suppliers} · payable ${esc(cur())} ${fmtNum(pay)}`, 'purchase.manage')}
+        ${tile('#/suppliers', 'truck', 'slate', 'Quarries & suppliers', `${suppliers} · payable ${esc(cur())} ${fmtNum(pay)}`, 'purchase.manage')}
+        ${tile('#/purchases', 'bag-check', 'violet', 'Purchases', `${f.purchasesCount} today · ${esc(cur())} ${fmtNum(f.purchases)}`, 'purchase.manage')}
         ${tile('#/accounts', 'bank', 'green', 'Accounts', `Cash & bank ${esc(cur())} ${fmtNum(cash)}`, 'account.manage')}
         ${tile('#/vouchers', 'cash-coin', 'amber', 'Cash book', 'Receipts & payments', 'voucher.create')}
         ${tile('#/returns', 'arrow-return-left', 'red', 'Returns', f.saleReturns ? `${esc(cur())} ${fmtNum(f.saleReturns)} today` : 'Sale & purchase returns')}
-        ${tile('#/reports', 'bar-chart-line', 'indigo', 'Reports', 'Sales, stock, profit & ledgers', 'reports.view')}
-        ${tile('#/backup', 'cloud-arrow-down', 'cyan', 'Backup', backupDays === null ? 'Not backed up yet' : `Last ${backupDays}d ago`, 'backup.export')}
-        ${tile('#/settings', 'gear', 'slate', 'Settings', 'Shop, printer, tax')}
+        ${tile('#/reports', 'bar-chart-line', 'indigo', 'Reports', 'Sales, bookings, stock & profit', 'reports.view')}
+        ${tile('#/settings', 'gear', 'slate', 'Settings', 'Factory, printer, tax')}
       </div>
 
       <div class="section-title"><h2>Overview</h2></div>
       <div class="row g-2 stagger">
         ${kpi('person-down', 'amber', 'Receivables', M(rec), Auth.can('reports.view') ? '#/reports/receivables' : '#/customers')}
         ${Auth.can('purchase.manage') ? kpi('truck', 'red', 'Payables', M(pay), Auth.can('reports.view') ? '#/reports/payables' : null) : ''}
-        ${kpi('boxes', 'indigo', 'Stock value', M(stockValue), '#/stock')}
+        ${kpi('bricks', 'indigo', 'Yard value', M(stockValue), '#/stock')}
         ${kpi('activity', 'cyan', 'Transactions today', `data-count="${f.txCount}"`, null)}
       </div>
 
@@ -190,17 +213,17 @@ export default {
             <tbody>${wk.days.map((d) => `<tr><td>${esc(fmtDate(d.date))}</td><td class="num">${d.count}</td><td class="num">${fmtNum(d.total)}</td></tr>`).join('')}</tbody></table></details>
         </div></div>
         <div class="col-lg-4"><div class="card viz-card h-100">
-          <div class="viz-head"><div><div class="ttl">Top products</div><div class="sub">By sales amount, last 7 days</div></div></div>
-          ${wk.top.length ? wk.top.map((p) => `<div class="hbar"><div class="name">${esc(p.name)}</div><div class="amt money">${fmtNum(p.amount)}</div>
+          <div class="viz-head"><div><div class="ttl">Best-selling marble</div><div class="sub">By sales amount, last 7 days</div></div></div>
+          ${wk.top.length ? wk.top.map((p) => `<div class="hbar has-swatch">${UI.swatch(Catalog.product(p.id) || p, 'hbar-swatch')}<div class="name">${esc(p.name)}</div><div class="amt money">${fmtNum(p.amount)}</div>
             <div class="track"><div class="fill" style="width:${Math.max(3, (p.amount / wk.top[0].amount) * 100)}%"></div></div></div>`).join('') : UI.emptyState('No sales in the last 7 days', 'graph-up')}
         </div></div>
       </div>
 
       <div class="row g-3 mt-1">
         <div class="col-md-6"><div class="section-title mt-0"><h2>Recent sales</h2><a href="#/sales">View all</a></div>
-          <div class="list-card">${f.recent.map((s) => `<a class="list-row" href="#/sales/${encodeURIComponent(s.id)}">${UI.avatar(s.customerName, 'round')}<div class="main"><div class="title">${esc(s.customerName)}</div><div class="sub">${esc(s.number)} · ${fmtTime(s.createdAt)}</div></div><div class="end"><div class="fw-bold money">${fmtNum(s.total)}</div>${s.balance > 0.004 ? '<span class="badge text-bg-warning">Credit</span>' : '<span class="badge bg-success-subtle text-success-emphasis">Paid</span>'}</div></a>`).join('') || UI.emptyState('No sales yet today', 'receipt')}</div></div>
-        <div class="col-md-6"><div class="section-title mt-0"><h2>Low stock</h2><a href="#/stock">Inventory</a></div>
-          <div class="list-card">${low.slice(0, 6).map((p) => `<a class="list-row" href="#/stock/${encodeURIComponent(p.id)}">${UI.avatar(p.name)}<div class="main"><div class="title">${esc(p.name)}</div><div class="sub">Minimum ${fmtQty(p.minStock || 0)} ${esc(p.unit || '')}</div></div><div class="end"><span class="badge ${p.stock <= 0 ? 'text-bg-danger' : 'text-bg-warning'}"><i class="bi bi-${p.stock <= 0 ? 'x-octagon' : 'exclamation-triangle'} me-1"></i>${fmtQty(p.stock)} ${esc(p.unit || '')}</span></div></a>`).join('') || UI.emptyState('All stock levels are fine', 'check2-circle')}</div></div>
+          <div class="list-card">${f.recent.map((s) => `<a class="list-row" href="#/sales/${encodeURIComponent(s.id)}">${UI.avatar(s.customerName, 'round')}<div class="main"><div class="title">${esc(s.customerName)}</div><div class="sub">${esc(s.number)} · ${fmtTime(s.createdAt)}${s.bookingNo ? ` · ${esc(s.bookingNo)}` : ''}</div></div><div class="end"><div class="fw-bold money">${fmtNum(s.total)}</div>${s.balance > 0.004 ? '<span class="badge text-bg-warning">Credit</span>' : '<span class="badge bg-success-subtle text-success-emphasis">Paid</span>'}</div></a>`).join('') || UI.emptyState('No sales yet today', 'receipt')}</div></div>
+        <div class="col-md-6"><div class="section-title mt-0"><h2>Low stock in yard</h2><a href="#/stock">Yard stock</a></div>
+          <div class="list-card">${low.slice(0, 6).map((p) => `<a class="list-row" href="#/stock/${encodeURIComponent(p.id)}">${UI.swatch(p, 'item-swatch')}<div class="main"><div class="title">${esc(p.name)}</div><div class="sub">Minimum ${fmtQty(p.minStock || 0)} ${esc(p.unit || '')}</div></div><div class="end"><span class="badge ${p.stock <= 0 ? 'text-bg-danger' : 'text-bg-warning'}"><i class="bi bi-${p.stock <= 0 ? 'x-octagon' : 'exclamation-triangle'} me-1"></i>${fmtQty(p.stock)} ${esc(p.unit || '')}</span></div></a>`).join('') || UI.emptyState('All stock levels are fine', 'check2-circle')}</div></div>
       </div>`);
 
     UI.countUp(el, (v, node) => (node.dataset.money ? `${cur()} ${fmtNum(v)}` : String(Math.round(v))));

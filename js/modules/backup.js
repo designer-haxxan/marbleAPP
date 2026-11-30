@@ -10,7 +10,7 @@ const $ = window.jQuery;
 export async function downloadBackup() {
   const b = await UI.withLoading(() => Backup.createBackup(), 'Preparing backup…');
   const stamp = b.createdAt.replace(/[:.]/g, '-').slice(0, 19);
-  downloadFile(`saleapp-backup-${stamp}.json`, JSON.stringify(b), 'application/json');
+  downloadFile(`marble-backup-${stamp}.json`, JSON.stringify(b), 'application/json');
   pref.set('lastBackupAt', b.createdAt);
   return b;
 }
@@ -18,7 +18,7 @@ export async function downloadBackup() {
 const LABELS = {
   products: 'Products', categories: 'Categories', customers: 'Customers', suppliers: 'Suppliers', accounts: 'Accounts', sales: 'Sales', saleItems: 'Sale items',
   purchases: 'Purchases', purchaseItems: 'Purchase items', saleReturns: 'Sale returns', purchaseReturns: 'Purchase returns', vouchers: 'Payments / vouchers',
-  entries: 'Ledger entries', stockMoves: 'Stock movements', adjustments: 'Stock adjustments', holds: 'Held sales', auditLog: 'Activity log', meta: 'Counters / metadata',
+  entries: 'Ledger entries', stockMoves: 'Stock movements', adjustments: 'Stock adjustments', bookings: 'Advance bookings', holds: 'Held sales', auditLog: 'Activity log', meta: 'Counters / metadata',
 };
 
 // Offer to import data from the old shared database (see services/backup.js).
@@ -60,7 +60,7 @@ export default {
       <div class="row g-3">
         <div class="col-lg-6"><div class="card h-100"><div class="card-body">
           <h2 class="h6"><i class="bi bi-cloud-arrow-down me-2"></i>Export backup</h2>
-          <p class="small text-body-secondary">Downloads a complete JSON backup of all POS data on this device: products, customers, suppliers, accounts, sales, purchases, returns, payments, stock movements, ledger and settings. Passwords and login credentials are <b>never</b> included.</p>
+          <p class="small text-body-secondary">Downloads a complete JSON backup of all POS data on this device: products, customers, suppliers, accounts, advance bookings, sales, purchases, returns, payments, stock movements, ledger and settings. Passwords and login credentials are <b>never</b> included.</p>
           <div class="small mb-3">Last backup on this device: <b>${last ? fmtDateTime(last) : 'never'}</b></div>
           <button class="btn btn-primary btn-export"><i class="bi bi-download me-1"></i>Download backup</button>
         </div></div></div>

@@ -141,6 +141,22 @@ export function initials(name) {
   const words = String(name || '?').trim().split(/\s+/).filter(Boolean);
   return ((words[0]?.[0] || '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
 }
+// Marble swatch shown for a product without a photo. The stone comes from the product, its name, or a stable hash.
+export const STONES = { carrara: 'White', nero: 'Black', verde: 'Green', botticino: 'Beige', rosa: 'Pink / red', grey: 'Grey' };
+const STONE_HINTS = [['verde', /green|verde|sabz/], ['nero', /black|nero|marquina|kala/], ['rosa', /pink|rosa|rose|red|maroon/],
+  ['botticino', /beige|botticino|cream|verona|travertine|gold|yellow|brown/], ['grey', /gr[ae]y|silver/], ['carrara', /white|carrara|ziarat|sunny|snow|crystal/]];
+export function stoneFor(p) {
+  if (STONES[p?.stone]) return p.stone;
+  const name = String(p?.name || '').toLowerCase();
+  const hit = STONE_HINTS.find(([, re]) => re.test(name));
+  if (hit) return hit[0];
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return Object.keys(STONES)[h % 6];
+}
+export const swatch = (p, cls = '') => (p?.image ? `<img class="swatch ${cls}" src="${p.image}" alt="" loading="lazy">`
+  : `<span class="swatch stone-${stoneFor(p)} ${cls}" aria-hidden="true"></span>`);
+
 export const avatar = (name, cls = '') => `<div class="avatar tint-${tintFor(name)} ${cls}" aria-hidden="true">${esc(initials(name))}</div>`;
 
 // Animate numbers in [data-count] elements from 0 to their value (formatted by fmt). Skipped for reduced motion.

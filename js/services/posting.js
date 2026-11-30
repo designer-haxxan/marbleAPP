@@ -10,7 +10,7 @@ import * as Catalog from './catalog.js';
 const EPS = 0.0005;
 const NUMBER_STORE = {
   sale: 'sales', purchase: 'purchases', saleReturn: 'saleReturns', purchaseReturn: 'purchaseReturns',
-  receipt: 'vouchers', payment: 'vouchers', transfer: 'vouchers', adjustment: 'adjustments',
+  receipt: 'vouchers', payment: 'vouchers', transfer: 'vouchers', adjustment: 'adjustments', booking: 'bookings',
 };
 export const ACCOUNT_TYPES = { cash: 'Cash', bank: 'Bank / Wallet', income: 'Income', expense: 'Expense', asset: 'Other Asset', liability: 'Liability', equity: 'Equity' };
 const DEBIT_NORMAL = new Set(['cash', 'bank', 'asset', 'expense', 'customer']);
@@ -24,15 +24,15 @@ export function parseAccount(accId) {
 }
 
 // ---------- helpers ----------
-const newCtx = () => ({ touched: new Set(), parties: [], duplicate: false });
+export const newCtx = () => ({ touched: new Set(), parties: [], duplicate: false });
 
-async function finish(ctx) {
+export async function finish(ctx) {
   if (ctx.touched.size) await Catalog.refreshProducts([...ctx.touched]);
   for (const [kind, id] of ctx.parties) await Catalog.refreshParty(kind, id);
   document.dispatchEvent(new CustomEvent('data:changed'));
 }
 
-async function nextNumber(t, kind) {
+export async function nextNumber(t, kind) {
   const prefix = clean(getSettings().prefixes[kind] || kind.toUpperCase(), 12);
   const key = 'seq:' + kind;
   const rec = (await t.get('meta', key)) || { key, value: 0 };
@@ -53,11 +53,11 @@ function mkEntries(doc, refType, lines) {
   if (Math.abs(d - c) > 0.009) throw new AppError(`Internal error: unbalanced entries (${d} / ${c})`);
   return out;
 }
-async function addEntries(t, doc, refType, lines) {
+export async function addEntries(t, doc, refType, lines) {
   for (const e of mkEntries(doc, refType, lines)) await t.add('entries', e);
 }
 
-async function moveStock(t, ctx, { productId, qty, type, doc, cost, note = '' }) {
+export async function moveStock(t, ctx, { productId, qty, type, doc, cost, note = '' }) {
   const p = await t.get('products', productId);
   if (!p) throw new AppError('Product not found.');
   if (p.trackStock === false) return p;
@@ -87,15 +87,15 @@ async function revertDoc(t, ctx, docId) {
   await t.deleteByIndex('entries', 'txnId', docId);
 }
 
-async function audit(t, action, details = {}) {
+export async function audit(t, action, details = {}) {
   const u = Auth.user();
   const rec = { id: uuid(), at: nowISO(), userId: u?.id || null, userName: u?.name || '', action, details };
   await t.add('auditLog', rec);
 }
 
-const stamp = () => { const u = Auth.user(); return { userId: u?.id || null, userName: u?.name || '' }; };
+export const stamp = () => { const u = Auth.user(); return { userId: u?.id || null, userName: u?.name || '' }; };
 
-async function paymentAccount(t, id) {
+export async function paymentAccount(t, id) {
   const acc = await t.get('accounts', id || 'cash');
   if (!acc || !['cash', 'bank'].includes(acc.type) || !acc.active) throw new AppError('Select a valid cash/bank payment account.');
   return acc;
@@ -146,6 +146,7 @@ export async function saveSale(input) {
     if (existing && !editing) { ctx.duplicate = true; return existing; }
     if (editing) {
       if (!existing) throw new AppError('Sale not found.');
+      if (existing.bookingId) throw new AppError(`This is a delivery of booking ${existing.bookingNo}. Void it and deliver again instead of editing.`);
       if (existing.status === 'void') throw new AppError('A voided sale cannot be edited.');
       if (await t.countByIndex('saleReturns', 'saleId', id)) throw new AppError('This sale has returns and can no longer be edited.');
       await revertDoc(t, ctx, id);
@@ -214,6 +215,7 @@ export async function savePurchase(input) {
     if (existing && !editing) { ctx.duplicate = true; return existing; }
     if (editing) {
       if (!existing) throw new AppError('Purchase not found.');
+      if (existing.bookingId) throw new AppError(`This was received against booking ${existing.bookingNo}. Void it and receive again instead of editing.`);
       if (existing.status === 'void') throw new AppError('A voided purchase cannot be edited.');
       if (await t.countByIndex('purchaseReturns', 'purchaseId', id)) throw new AppError('This purchase has returns and can no longer be edited.');
       await revertDoc(t, ctx, id);
@@ -348,6 +350,17 @@ export async function saveReturn(kind, input) {
   return { doc: ret, duplicate: ctx.duplicate };
 }
 
+// ---------- BOOKING ADVANCES ----------
+// Advance money of a booking, derived from its vouchers (advances / refunds) and the deliveries that used it.
+export function advanceTotals(vouchers, docs) {
+  const live = (x) => x.filter((d) => d.status !== 'void');
+  const sum = (x, f) => round2(x.reduce((s, d) => s + (d[f] || 0), 0));
+  const received = sum(live(vouchers).filter((v) => !v.bookingRefund), 'amount');
+  const refunded = sum(live(vouchers).filter((v) => v.bookingRefund), 'amount');
+  const applied = sum(live(docs), 'advanceApplied');
+  return { received, refunded, applied, available: round2(received - refunded - applied) };
+}
+
 // ---------- VOID ----------
 const VOID_DEF = {
   sale: { store: 'sales', perm: 'sale.void', items: 'saleItems', fk: 'saleId', returns: 'saleReturns', party: ['customers', 'customerId'] },
@@ -362,7 +375,8 @@ export async function voidDocument(kind, id, reason = '') {
   const def = VOID_DEF[kind];
   Auth.require(def.perm);
   const ctx = newCtx();
-  const stores = [def.store, 'products', 'stockMoves', 'entries', 'auditLog', ...(def.items ? [def.items, def.returns] : [])];
+  const stores = [def.store, 'products', 'stockMoves', 'entries', 'auditLog', ...(def.items ? [def.items, def.returns] : []),
+    ...(kind === 'voucher' ? ['sales', 'purchases'] : [])];
   const doc = await idb.write(stores, async (t) => {
     const d = await t.get(def.store, id);
     if (!d) throw new AppError('Document not found.');
@@ -370,6 +384,13 @@ export async function voidDocument(kind, id, reason = '') {
     if (def.returns) {
       const rets = (await t.getAllByIndex(def.returns, def.fk, id)).filter((r) => r.status !== 'void');
       if (rets.length) throw new AppError('Void the returns of this document first.');
+    }
+    if (kind === 'voucher' && d.bookingId && !d.bookingRefund) {
+      const rows = await t.getAllByIndex('vouchers', 'bookingId', d.bookingId);
+      const docs = [...await t.getAllByIndex('sales', 'bookingId', d.bookingId), ...await t.getAllByIndex('purchases', 'bookingId', d.bookingId)];
+      if (advanceTotals(rows.filter((v) => v.id !== d.id), docs).available < -0.001) {
+        throw new AppError(`This advance of booking ${d.bookingNo} is already adjusted in a delivery or refunded. Void that first.`);
+      }
     }
     await revertDoc(t, ctx, id);
     if (def.items) {
@@ -469,11 +490,12 @@ export async function saveParty(kind, data) {
 export async function deleteParty(kind, id) {
   Auth.require('party.delete');
   const acc = partyAccount(kind, id);
-  const res = await idb.write([kind, 'entries', 'sales', 'purchases', 'auditLog'], async (t) => {
+  const res = await idb.write([kind, 'entries', 'sales', 'purchases', 'bookings', 'auditLog'], async (t) => {
     const p = await t.get(kind, id);
     if (!p) throw new AppError('Not found.');
     const used = (await t.getAllByIndex('entries', 'accountId', acc)).some((e) => e.refType !== 'opening')
-      || (await t.countByIndex(kind === 'customers' ? 'sales' : 'purchases', kind === 'customers' ? 'customerId' : 'supplierId', id)) > 0;
+      || (await t.countByIndex(kind === 'customers' ? 'sales' : 'purchases', kind === 'customers' ? 'customerId' : 'supplierId', id)) > 0
+      || (await t.countByIndex('bookings', 'partyId', id)) > 0;
     if (used) {
       p.active = 0; p.updatedAt = nowISO(); await t.put(kind, p);
       await audit(t, 'deactivate_' + kind.slice(0, -1), { name: p.name });
@@ -577,7 +599,9 @@ export async function saveProduct(data) {
     const trackStock = data.trackStock !== false;
     const p = { ...(old || { createdAt: now, stock: 0 }), id, name, nameLc: lc(name), sku, barcode, categoryId: data.categoryId || '', unit: clean(data.unit, 20) || 'pcs',
       purchasePrice, salePrice, wholesalePrice, minStock: round3(num(data.minStock)), openingStock: trackStock ? openingStock : 0, trackStock,
-      image: data.image === undefined ? (old?.image || '') : data.image, active: data.active === false ? 0 : 1, updatedAt: now };
+      image: data.image === undefined ? (old?.image || '') : data.image, active: data.active === false ? 0 : 1, updatedAt: now,
+      size: data.size === undefined ? (old?.size || '') : clean(data.size, 40), thickness: data.thickness === undefined ? (old?.thickness || '') : clean(data.thickness, 20),
+      finish: data.finish === undefined ? (old?.finish || '') : clean(data.finish, 30), stone: data.stone === undefined ? (old?.stone || '') : clean(data.stone, 20) };
     const openRef = 'open:' + id;
     const [openMove] = await t.getAllByIndex('stockMoves', 'refId', openRef);
     const newOpening = trackStock ? openingStock : 0;
@@ -601,9 +625,18 @@ export async function saveProduct(data) {
 export async function deleteProduct(id, { permanent = false } = {}) {
   Auth.require('product.delete');
   const ctx = newCtx();
-  const res = await idb.write(['products', 'stockMoves', 'saleItems', 'purchaseItems', 'auditLog'], async (t) => {
+  const res = await idb.write(['products', 'stockMoves', 'saleItems', 'purchaseItems', 'bookings', 'auditLog'], async (t) => {
     const p = await t.get('products', id);
     if (!p) throw new AppError('Product not found.');
+    for (const b of await t.getAll('bookings')) {
+      const lines = b.status === 'cancelled' ? [] : b.lines.filter((l) => l.productId === id);
+      if (!lines.length) continue;
+      const items = await t.getAllByIndex(b.kind === 'sale' ? 'saleItems' : 'purchaseItems', 'productId', id);
+      for (const l of lines) {
+        const done = items.filter((i) => i.bookingLineId === l.lineId).reduce((s, i) => s + i.qty, 0);
+        if (l.qty - done > EPS) throw new AppError(`"${p.name}" is still pending on booking ${b.number}. Deliver or cancel that booking first.`);
+      }
+    }
     const moves = await t.getAllByIndex('stockMoves', 'productId', id);
     const used = moves.some((m) => m.type !== 'opening') || await t.countByIndex('saleItems', 'productId', id) || await t.countByIndex('purchaseItems', 'productId', id);
     ctx.touched.add(id);

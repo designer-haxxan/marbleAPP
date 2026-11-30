@@ -11,16 +11,17 @@ const $ = window.jQuery;
 
 // Route table: name → [loader, title, permission|null, icon, menu section]
 const ROUTES = {
-  dashboard: [() => import('./modules/dashboard.js'), 'Dashboard', null, 'house', 'Main'],
+  dashboard: [() => import('./modules/dashboard.js'), 'Factory Floor', null, 'house-door', 'Main'],
   pos: [() => import('./modules/pos.js'), 'New Sale', 'sale.create', 'cart-plus', 'Main'],
+  bookings: [() => import('./modules/bookings.js'), 'Advance Bookings', null, 'calendar2-check', 'Main'],
   sales: [() => import('./modules/documents.js'), 'Sales', null, 'receipt', 'Main'],
   purchase: [() => import('./modules/pos.js'), 'New Purchase', 'purchase.manage', null, null],
   purchases: [() => import('./modules/documents.js'), 'Purchases', 'purchase.manage', 'bag', 'Main'],
   returns: [() => import('./modules/documents.js'), 'Returns', null, 'arrow-return-left', 'Main'],
-  products: [() => import('./modules/products.js'), 'Products', null, 'box-seam', 'Inventory'],
-  stock: [() => import('./modules/stock.js'), 'Stock', null, 'boxes', 'Inventory'],
+  products: [() => import('./modules/products.js'), 'Marble Items', null, 'gem', 'Yard & Stone'],
+  stock: [() => import('./modules/stock.js'), 'Yard Stock', null, 'bricks', 'Yard & Stone'],
   customers: [() => import('./modules/parties.js'), 'Customers', null, 'people', 'Parties'],
-  suppliers: [() => import('./modules/parties.js'), 'Suppliers', 'purchase.manage', 'truck', 'Parties'],
+  suppliers: [() => import('./modules/parties.js'), 'Quarries & Suppliers', 'purchase.manage', 'truck', 'Parties'],
   vouchers: [() => import('./modules/vouchers.js'), 'Cash Book & Payments', 'voucher.create', 'cash-coin', 'Accounts'],
   accounts: [() => import('./modules/accounts.js'), 'Accounts', 'account.manage', 'bank', 'Accounts'],
   reports: [() => import('./reports/reports.js'), 'Reports', 'reports.view', 'bar-chart-line', 'Accounts'],
